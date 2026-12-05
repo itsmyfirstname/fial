@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fial"
+version = "0.2.0"
+description = "VFS-agnostic JSON-RPC 2.0 daemon and client over Unix sockets or HTTP"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+fial = "fial.cli:main"
+fiald = "fial.cli:main_daemon"
+
+[tool.setuptools.packages.find]
+include = ["fial*"]

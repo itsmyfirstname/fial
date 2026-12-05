@@ -1,0 +1,231 @@
+"""Fial VFS Protocol: URI normalization and JSON-RPC 2.0 dispatcher.
+
+This module is completely agnostic to both transport (Unix socket, TCP, HTTP)
+and application directory layout (memory, notes, skills, etc.).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+from .providers.base import InvalidPathError, VFSError, VFSProvider
+
+PROTOCOL_VERSION = "fial-jsonrpc/1.0"
+JSONRPC_VERSION = "2.0"
+
+# Standard JSON-RPC 2.0 error codes
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
+
+
+def normalize_path(raw: str) -> str:
+    """Normalize a `fial://` URI or POSIX path into a canonical `/...` path.
+
+    Examples:
+        "fial:///memory/agent1/session1.txt" -> "/memory/agent1/session1.txt"
+        "fial://memory/agent1/session1.txt"  -> "/memory/agent1/session1.txt"
+        "/notes/today.md"                    -> "/notes/today.md"
+        "fial:///"                           -> "/"
+
+    Rejects path traversal (`..`), backslashes, and null bytes.
+    """
+    if not isinstance(raw, str) or not raw:
+        raise InvalidPathError("Path must be a non-empty string")
+    if "\x00" in raw or "\\" in raw:
+        raise InvalidPathError(f"Illegal character in path: {raw!r}", path=raw)
+
+    path = raw
+    if "://" in path:
+        scheme, rest = path.split("://", 1)
+        if scheme != "fial":
+            raise InvalidPathError(
+                f"Unsupported URI scheme {scheme!r} (expected 'fial')", path=raw
+            )
+        path = rest
+
+    parts: list[str] = []
+    for segment in path.split("/"):
+        if segment == "" or segment == ".":
+            continue
+        if segment == "..":
+            raise InvalidPathError(f"Path traversal is not allowed: {raw!r}", path=raw)
+        parts.append(segment)
+
+    return "/" + "/".join(parts)
+
+
+def format_uri(path: str) -> str:
+    """Format a normalized path as a canonical `fial://` URI."""
+    norm = normalize_path(path)
+    return f"fial://{norm}"
+
+
+def make_request(
+    method: str,
+    params: dict[str, Any] | None = None,
+    request_id: int | str = 1,
+) -> dict[str, Any]:
+    """Build a JSON-RPC 2.0 request envelope."""
+    return {
+        "jsonrpc": JSONRPC_VERSION,
+        "id": request_id,
+        "method": method,
+        "params": params or {},
+    }
+
+
+def make_result(request_id: int | str | None, result: Any) -> dict[str, Any]:
+    """Build a JSON-RPC 2.0 success response envelope."""
+    return {
+        "jsonrpc": JSONRPC_VERSION,
+        "id": request_id,
+        "result": result,
+    }
+
+
+def make_error(
+    request_id: int | str | None,
+    code: int,
+    message: str,
+    data: Any = None,
+) -> dict[str, Any]:
+    """Build a JSON-RPC 2.0 error response envelope."""
+    err: dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        err["data"] = data
+    return {
+        "jsonrpc": JSONRPC_VERSION,
+        "id": request_id,
+        "error": err,
+    }
+
+
+class FialDispatcher:
+    """Dispatches JSON-RPC 2.0 method calls against a VFSProvider."""
+
+    def __init__(self, provider: VFSProvider) -> None:
+        self.provider = provider
+        self._methods = {
+            "rpc.ping": self._handle_ping,
+            "vfs.read": self._handle_read,
+            "vfs.write": self._handle_write,
+            "vfs.list": self._handle_list,
+            "vfs.stat": self._handle_stat,
+            "vfs.delete": self._handle_delete,
+        }
+
+    def dispatch_bytes(self, raw_body: bytes) -> bytes:
+        """Decode raw JSON bytes, dispatch, and encode JSON response bytes."""
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            resp = make_error(None, PARSE_ERROR, f"Parse error: {exc}")
+            return json.dumps(resp).encode("utf-8")
+
+        response = self.dispatch(payload)
+        return json.dumps(response).encode("utf-8")
+
+    def dispatch(self, payload: Any) -> dict[str, Any]:
+        """Dispatch a decoded JSON-RPC 2.0 request object."""
+        if not isinstance(payload, dict):
+            return make_error(None, INVALID_REQUEST, "Request must be a JSON object")
+
+        req_id = payload.get("id")
+        if payload.get("jsonrpc") != JSONRPC_VERSION:
+            return make_error(req_id, INVALID_REQUEST, "Invalid or missing jsonrpc version")
+
+        method = payload.get("method")
+        if not isinstance(method, str):
+            return make_error(req_id, INVALID_REQUEST, "Method must be a string")
+
+        params = payload.get("params", {})
+        if not isinstance(params, dict):
+            return make_error(req_id, INVALID_PARAMS, "Params must be a JSON object")
+
+        handler = self._methods.get(method)
+        if handler is None:
+            return make_error(req_id, METHOD_NOT_FOUND, f"Unknown method: {method}")
+
+        try:
+            result = handler(params)
+            return make_result(req_id, result)
+        except VFSError as exc:
+            data = {"path": exc.path} if exc.path else None
+            return make_error(req_id, exc.code, exc.message, data=data)
+        except (KeyError, TypeError, ValueError) as exc:
+            return make_error(req_id, INVALID_PARAMS, f"Invalid params: {exc}")
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            return make_error(req_id, INTERNAL_ERROR, f"Internal error: {exc}")
+
+    def _require_path(self, params: dict[str, Any], default: str | None = None) -> str:
+        raw = params.get("path", default)
+        if raw is None:
+            raise ValueError("Missing required parameter 'path'")
+        return normalize_path(raw)
+
+    def _handle_ping(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": True, "protocol": PROTOCOL_VERSION}
+
+    def _handle_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = self._require_path(params)
+        encoding = params.get("encoding", "utf-8")
+        if encoding not in ("utf-8", "base64"):
+            raise ValueError(f"Unsupported encoding: {encoding!r}")
+
+        res = self.provider.read(path)
+        if encoding == "base64":
+            content = base64.b64encode(res.data).decode("ascii")
+        else:
+            try:
+                content = res.data.decode("utf-8")
+            except UnicodeDecodeError:
+                encoding = "base64"
+                content = base64.b64encode(res.data).decode("ascii")
+
+        return {
+            "path": res.path,
+            "content": content,
+            "encoding": encoding,
+            "metadata": res.metadata,
+        }
+
+    def _handle_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = self._require_path(params)
+        if "content" not in params or not isinstance(params["content"], str):
+            raise ValueError("Missing or non-string parameter 'content'")
+
+        encoding = params.get("encoding", "utf-8")
+        if encoding == "utf-8":
+            data = params["content"].encode("utf-8")
+        elif encoding == "base64":
+            data = base64.b64decode(params["content"])
+        else:
+            raise ValueError(f"Unsupported encoding: {encoding!r}")
+
+        metadata = params.get("metadata")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise ValueError("Parameter 'metadata' must be a JSON object")
+
+        written = self.provider.write(path, data, metadata=metadata)
+        return {"path": path, "bytes_written": written}
+
+    def _handle_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = self._require_path(params, default="/")
+        entries = self.provider.list(path)
+        return {"path": path, "entries": [e.to_dict() for e in entries]}
+
+    def _handle_stat(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = self._require_path(params)
+        entry = self.provider.stat(path)
+        return entry.to_dict()
+
+    def _handle_delete(self, params: dict[str, Any]) -> dict[str, Any]:
+        path = self._require_path(params)
+        recursive = bool(params.get("recursive", False))
+        deleted = self.provider.delete(path, recursive=recursive)
+        return {"path": path, "deleted": deleted}

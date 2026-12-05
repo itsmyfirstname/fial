@@ -1,0 +1,93 @@
+# Fial
+
+A **VFS-agnostic, zero-dependency** JSON-RPC 2.0 daemon (`fiald`), client SDK, and CLI built purely on the Python standard library.
+
+## Architecture
+
+Fial separates the **protocol**, **transport**, **storage provider**, and **application layout** into clean boundaries:
+
+```text
+  [ fial CLI ]   [ Python SDK / Agent ]   [ curl --unix-socket ]
+        \                  |                       /
+         +-----------------+----------------------+
+                           |
+              JSON-RPC 2.0 over HTTP
+         (unix://~/.fial/fial.sock  OR  http(s)://host:port/rpc)
+                           |
+                   [ fiald (daemon) ]
+                    ├── URI & path normalizer (fial:///... or /...)
+                    ├── JSON-RPC 2.0 dispatcher
+                    └── VFSProvider interface
+                          ├── LocalProvider   (local directory)
+                          ├── MemoryProvider  (in-memory dict)
+                          ├── GCSProvider     (Google Cloud Storage HTTPS JSON API)
+                          ├── S3Provider      (AWS S3 / MinIO / R2 via SigV4 HTTPS)
+                          ├── NFSProvider     (mounted NFS/NFSv4 share w/ mount check & ESTALE retry)
+                          └── SMBProvider     (mounted CIFS/SMB3 share w/ mount check & char validation)
+```
+
+- **Layout-agnostic:** The protocol only knows normalized POSIX paths (`/any/path/you/want`) and an optional opaque `metadata` dict. Whatever directory structure your memory system or agent uses lives *above* the protocol.
+- **Transport-flexible:** Runs over a local Unix Domain Socket (`~/.fial/fial.sock`, just like `docker.sock`) by default, or over TCP/HTTP (`--listen http://127.0.0.1:7331`) with the exact same JSON-RPC payload.
+- **Pluggable backends (all pure Python stdlib):**
+  ```bash
+  python3 -m fial daemon --provider local --root ./fial_storage
+  python3 -m fial daemon --provider gcs --bucket mehays-fial
+  python3 -m fial daemon --provider s3 --bucket my-bucket --endpoint http://minio.local:9000
+  python3 -m fial daemon --provider nfs --root /mnt/nas --subdir fial
+  python3 -m fial daemon --provider smb --root /mnt/smb_nas --subdir fial
+  ```
+
+## Quickstart
+
+Start the daemon on the default Unix socket (`~/.fial/fial.sock`):
+
+```bash
+python3 -m fial daemon --root ./fial_storage
+```
+
+In another terminal, navigate and manipulate the VFS:
+
+```bash
+python3 -m fial ping
+python3 -m fial write fial:///notes/hello.txt "hello over unix socket" --meta '{"tag":"demo"}'
+python3 -m fial ls fial:///notes
+python3 -m fial read fial:///notes/hello.txt
+python3 -m fial stat fial:///notes/hello.txt
+python3 -m fial rm fial:///notes/hello.txt
+```
+
+Or talk to the exact same socket directly with `curl`:
+
+```bash
+curl --unix-socket ~/.fial/fial.sock http://localhost/rpc \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"vfs.list","params":{"path":"/"}}'
+```
+
+## Python Client
+
+```python
+from fial import FialClient
+
+client = FialClient()  # uses $FIAL_HOST or unix://~/.fial/fial.sock
+client.write("fial:///anything/you/want.txt", "hello", metadata={"kind": "note"})
+print(client.read("fial:///anything/you/want.txt"))
+print(client.list("/anything"))
+```
+
+## Protocol Methods (JSON-RPC 2.0)
+
+| Method | Params | Result |
+| :--- | :--- | :--- |
+| `rpc.ping` | `{}` | `{"ok": true, "protocol": "fial-jsonrpc/1.0"}` |
+| `vfs.read` | `{"path", "encoding"?: "utf-8"\|"base64"}` | `{"path", "content", "encoding", "metadata"}` |
+| `vfs.write` | `{"path", "content", "encoding"?, "metadata"?}` | `{"path", "bytes_written"}` |
+| `vfs.list` | `{"path"?: "/"}` | `{"path", "entries": [...]}` |
+| `vfs.stat` | `{"path"}` | `{"name", "path", "kind", "size", "mtime", "metadata"}` |
+| `vfs.delete` | `{"path", "recursive"?: false}` | `{"path", "deleted"}` |
+
+## Running Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
