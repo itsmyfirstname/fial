@@ -1,9 +1,6 @@
 ---
 name: fial
-description: >-
-  Configure, run, and use the Fial JSON-RPC 2.0 VFS daemon and client.
-  Use when setting up fiald, choosing a storage provider (local, memory, gcs, s3, nfs, smb),
-  installing the Fial plugin for agy/claude/copilot/pi/opencode, or navigating fial:// paths.
+description: "Configure, run, and use the Fial JSON-RPC 2.0 VFS daemon and client. Use when setting up fiald, choosing a storage provider (local, memory, gcs, s3, nfs, smb), installing the Fial plugin for agy/claude/copilot/pi/opencode, or navigating fial:// paths."
 ---
 
 # Fial VFS Setup & Usage
@@ -17,15 +14,17 @@ Reach for the matching reference before acting:
 - **Choosing or configuring a storage backend (`local`, `memory`, `gcs`, `s3`, `nfs`, `smb`)** → read [`references/providers.md`](references/providers.md).
 - **Installing or removing this plugin for AGY, Claude Code, Copilot, Pi Dev, or OpenCode** → read [`references/agents.md`](references/agents.md).
 
-## 1. Install the CLI (optional)
+## 1. Install the CLI
 
-Fial runs directly with `python3 -m fial`, or installs `fial` and `fiald` onto `PATH`:
+Requires **Python 3.13+** and **`uv`**. Install `fial` and `fiald` onto `PATH`:
 
 ```bash
-pip install -e /path/to/fial
+uv tool install --editable /path/to/fial
+# or from GitHub:
+uv tool install git+https://github.com/itsmyfirstname/fial.git
 ```
 
-Done when `fial --help` (or `python3 -m fial --help`) exits `0`.
+Done when `fial --help` and `fiald --help` exit `0`.
 
 ## 2. Configure and Start `fiald`
 
@@ -38,14 +37,14 @@ Run the setup script to write `~/.fial/config.env` (and optionally register a `s
 Or launch `fiald` directly in the foreground:
 
 ```bash
-python3 -m fial daemon --listen unix://~/.fial/fial.sock --provider local --root ~/.fial/data
+fiald --listen unix://~/.fial/fial.sock --provider local --root ~/.fial/data
 ```
 
-Done when `python3 -m fial ping` returns `{"ok": true, "protocol": "fial-jsonrpc/1.0"}`.
+Done when `fial ping` returns `{"ok": true, "protocol": "fial-jsonrpc/1.0"}`.
 
 ## 3. Use Fial from CLI, Python, or `curl`
 
-Set `FIAL_HOST` to target a non-default socket or remote HTTP(S) daemon (default: `unix://~/.fial/fial.sock`).
+Set `FIAL_HOST` to target a non-default socket or remote HTTP(S) daemon (default: `unix://~/.fial/fial.sock`). If `fial:///LEGEND.md` exists, read it before creating new paths to match the VFS's bucket vocabulary.
 
 ```bash
 # CLI

@@ -27,7 +27,7 @@ Options:
   --scope <scope>    Installation scope: user (default) | project
   --target <dir>     Project directory when --scope project (defaults to $PWD)
   --copy             Copy files instead of creating symlinks
-  --with-cli         Also install the Python package editable (pip install -e .)
+  --with-cli         Also install `fial` & `fiald` onto PATH via `uv tool install --editable`
   --uninstall        Remove installed plugin/skill links or directories
   --dry-run          Print actions without modifying files
   -h, --help         Show this help message
@@ -88,7 +88,14 @@ install_one() {
     return
   fi
 
-  run_cmd mkdir -p "$parent"
+  if [[ -L "$parent" && ! -d "$parent" ]]; then
+    echo "Warning: skipping ${agent} (${SCOPE}): ${parent} is a broken symlink -> $(readlink "$parent")" >&2
+    return
+  fi
+
+  if [[ ! -d "$parent" ]]; then
+    run_cmd mkdir -p "$parent"
+  fi
   if [[ -L "$dest" || -e "$dest" ]]; then
     run_cmd rm -rf "$dest"
   fi
@@ -186,9 +193,18 @@ for agent in "${EXPANDED[@]}"; do
   install_one "$agent"
 done
 
-if [[ "$WITH_CLI" -eq 1 && "$UNINSTALL" -eq 0 ]]; then
-  echo "Installing fial CLI package editable from ${REPO_DIR}..."
-  run_cmd python3 -m pip install -e "$REPO_DIR"
+if [[ "$WITH_CLI" -eq 1 ]]; then
+  if ! command -v uv >/dev/null 2>&1; then
+    echo "Error: 'uv' is required for --with-cli. Install from https://docs.astral.sh/uv/" >&2
+    exit 1
+  fi
+  if [[ "$UNINSTALL" -eq 1 ]]; then
+    echo "Uninstalling fial CLI tool via uv..."
+    run_cmd uv tool uninstall fial
+  else
+    echo "Installing fial & fiald CLI tools via uv from ${REPO_DIR}..."
+    run_cmd uv tool install --editable "$REPO_DIR"
+  fi
 fi
 
 echo "Done."

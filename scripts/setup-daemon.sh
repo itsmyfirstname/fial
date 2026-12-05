@@ -117,7 +117,11 @@ else
 fi
 
 if [[ "$WRITE_SYSTEMD" -eq 1 ]]; then
-  PYTHON_BIN="$(command -v python3)"
+  if command -v fiald >/dev/null 2>&1; then
+    EXEC_START="$(command -v fiald) ${ARGS[*]}"
+  else
+    EXEC_START="$(command -v python3) -m fial daemon ${ARGS[*]}"
+  fi
   UNIT_DIR="${HOME}/.config/systemd/user"
   UNIT_FILE="${UNIT_DIR}/fiald.service"
   UNIT_CONTENT=$(cat <<EOF
@@ -129,7 +133,7 @@ After=network-online.target
 Type=simple
 WorkingDirectory=${REPO_DIR}
 EnvironmentFile=-${CONFIG_FILE}
-ExecStart=${PYTHON_BIN} -m fial daemon ${ARGS[*]}
+ExecStart=${EXEC_START}
 Restart=on-failure
 RestartSec=2
 

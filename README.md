@@ -30,30 +30,45 @@ Fial separates the **protocol**, **transport**, **storage provider**, and **appl
 - **Transport-flexible:** Runs over a local Unix Domain Socket (`~/.fial/fial.sock`, just like `docker.sock`) by default, or over TCP/HTTP (`--listen http://127.0.0.1:7331`) with the exact same JSON-RPC payload.
 - **Pluggable backends (all pure Python stdlib):**
   ```bash
-  python3 -m fial daemon --provider local --root ./fial_storage
-  python3 -m fial daemon --provider gcs --bucket mehays-fial
-  python3 -m fial daemon --provider s3 --bucket my-bucket --endpoint http://minio.local:9000
-  python3 -m fial daemon --provider nfs --root /mnt/nas --subdir fial
-  python3 -m fial daemon --provider smb --root /mnt/smb_nas --subdir fial
+  fiald --provider local --root ./fial_storage
+  fiald --provider gcs --bucket mehays-fial
+  fiald --provider s3 --bucket my-bucket --endpoint http://minio.local:9000
+  fiald --provider nfs --root /mnt/nas --subdir fial
+  fiald --provider smb --root /mnt/smb_nas --subdir fial
   ```
 
+## Requirements
+
+- **Python 3.13+**
+- **[uv](https://docs.astral.sh/uv/)** (recommended for installing the `fial` and `fiald` CLI tools onto your `PATH`)
+
 ## Quickstart
+
+Install `fial` and `fiald` onto your `PATH` with `uv`:
+
+```bash
+# From a local clone (editable, picks up changes immediately)
+uv tool install --editable .
+
+# Or directly from GitHub
+uv tool install git+https://github.com/itsmyfirstname/fial.git
+```
 
 Start the daemon on the default Unix socket (`~/.fial/fial.sock`):
 
 ```bash
-python3 -m fial daemon --root ./fial_storage
+fiald --root ./fial_storage
 ```
 
 In another terminal, navigate and manipulate the VFS:
 
 ```bash
-python3 -m fial ping
-python3 -m fial write fial:///notes/hello.txt "hello over unix socket" --meta '{"tag":"demo"}'
-python3 -m fial ls fial:///notes
-python3 -m fial read fial:///notes/hello.txt
-python3 -m fial stat fial:///notes/hello.txt
-python3 -m fial rm fial:///notes/hello.txt
+fial ping
+fial write fial:///notes/hello.txt "hello over unix socket" --meta '{"tag":"demo"}'
+fial ls fial:///notes
+fial read fial:///notes/hello.txt
+fial stat fial:///notes/hello.txt
+fial rm fial:///notes/hello.txt
 ```
 
 Or talk to the exact same socket directly with `curl`:
@@ -97,7 +112,7 @@ This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.
 # Or pick specific agents / project scope
 ./scripts/install.sh --agent agy --agent claude
 ./scripts/install.sh --agent copilot --scope project --target /path/to/repo
-./scripts/install.sh --agent all --with-cli    # also runs `pip install -e .`
+./scripts/install.sh --agent all --with-cli    # also installs `fial` & `fiald` via `uv tool install -e`
 ./scripts/install.sh --agent all --uninstall   # clean removal
 ```
 

@@ -23,7 +23,7 @@ Use `./scripts/install.sh` to install the Fial plugin/skill cleanly into any sup
 ./scripts/install.sh --agent all --uninstall
 ```
 
-Add `--copy` to copy files instead of symlinking, and `--with-cli` to also run `pip install -e .`.
+Add `--copy` to copy files instead of symlinking, and `--with-cli` to also install `fial` and `fiald` via `uv tool install --editable .`.
 
 ## Agent-Specific Locations & Native Commands
 
