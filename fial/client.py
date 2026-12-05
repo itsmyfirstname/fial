@@ -9,21 +9,29 @@ import json
 import os
 import socket
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlparse
 
-from .protocol import make_request, normalize_path
-from .providers.base import (
-    Entry,
+from .errors import (
+    FialRPCError,
     InvalidPathError,
     IsADirectoryError,
     NotADirectoryError,
     NotFoundError,
     PermissionDeniedError,
-    ReadResult,
     VFSError,
 )
+from .protocol import make_request, normalize_path
 from .server import DEFAULT_ENDPOINT
+from .types import (
+    Entry,
+    EntryKind,
+    HTTPHeaders,
+    JsonObject,
+    JsonValue,
+    Metadata,
+    PingResult,
+    ReadResult,
+)
 
 _ERROR_BY_CODE: dict[int, type[VFSError]] = {
     NotFoundError.code: NotFoundError,
@@ -34,13 +42,26 @@ _ERROR_BY_CODE: dict[int, type[VFSError]] = {
 }
 
 
-class FialRPCError(VFSError):
-    """Raised when the Fial server returns an unmapped JSON-RPC error."""
+def _expect_object(value: JsonValue, context: str) -> JsonObject:
+    if not isinstance(value, dict):
+        raise FialRPCError(-32603, f"Expected JSON object in {context}")
+    return value
 
-    def __init__(self, code: int, message: str, *, data: Any = None) -> None:
-        super().__init__(message)
-        self.code = code
-        self.data = data
+
+def _parse_entry(raw: JsonObject) -> Entry:
+    kind_val = raw.get("kind")
+    kind: EntryKind = "dir" if kind_val == "dir" else "file"
+    raw_size = raw.get("size", 0)
+    raw_mtime = raw.get("mtime", 0.0)
+    raw_meta = raw.get("metadata")
+    return Entry(
+        name=str(raw.get("name", "")),
+        path=str(raw.get("path", "")),
+        kind=kind,
+        size=int(raw_size) if isinstance(raw_size, (int, float)) else 0,
+        mtime=float(raw_mtime) if isinstance(raw_mtime, (int, float)) else 0.0,
+        metadata=raw_meta if isinstance(raw_meta, dict) else {},
+    )
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -65,11 +86,11 @@ class FialClient:
         endpoint: str | None = None,
         *,
         timeout: float = 10.0,
-        headers: dict[str, str] | None = None,
+        headers: HTTPHeaders | None = None,
     ) -> None:
         self.endpoint = endpoint or os.environ.get("FIAL_HOST") or DEFAULT_ENDPOINT
         self.timeout = timeout
-        self.extra_headers = dict(headers) if headers else {}
+        self.extra_headers: HTTPHeaders = dict(headers) if headers else {}
         self._ids = itertools.count(1)
 
     def _open_connection(self) -> tuple[http.client.HTTPConnection, str]:
@@ -90,11 +111,11 @@ class FialClient:
 
         raise ValueError(f"Unsupported Fial endpoint: {self.endpoint!r}")
 
-    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+    def call(self, method: str, params: JsonObject | None = None) -> JsonValue:
         """Send a raw JSON-RPC 2.0 request and return the `result` payload."""
         req_id = next(self._ids)
         body = json.dumps(make_request(method, params, request_id=req_id)).encode("utf-8")
-        headers = {
+        headers: HTTPHeaders = {
             "Content-Type": "application/json",
             "Content-Length": str(len(body)),
             **self.extra_headers,
@@ -114,22 +135,28 @@ class FialClient:
                 f"HTTP {resp.status}: {raw.decode('utf-8', errors='replace')}",
             )
 
-        decoded = json.loads(raw.decode("utf-8"))
-        if "error" in decoded:
-            err = decoded["error"]
-            code = err.get("code", -32000)
-            msg = err.get("message", "Unknown RPC error")
+        decoded: JsonValue = json.loads(raw.decode("utf-8"))
+        envelope = _expect_object(decoded, "RPC response")
+        if "error" in envelope:
+            err = _expect_object(envelope["error"], "RPC error")
+            raw_code = err.get("code", -32000)
+            code = raw_code if isinstance(raw_code, int) else -32000
+            msg = str(err.get("message", "Unknown RPC error"))
             data = err.get("data")
             exc_cls = _ERROR_BY_CODE.get(code)
             if exc_cls is not None:
-                path = data.get("path") if isinstance(data, dict) else None
-                raise exc_cls(msg, path=path)
+                err_path = data.get("path") if isinstance(data, dict) else None
+                raise exc_cls(msg, path=err_path if isinstance(err_path, str) else None)
             raise FialRPCError(code, msg, data=data)
 
-        return decoded["result"]
+        return envelope.get("result")
 
-    def ping(self) -> dict[str, Any]:
-        return self.call("rpc.ping")
+    def ping(self) -> PingResult:
+        result = _expect_object(self.call("rpc.ping"), "rpc.ping")
+        return {
+            "ok": bool(result.get("ok", False)),
+            "protocol": str(result.get("protocol", "")),
+        }
 
     def read(self, path: str) -> str:
         """Read UTF-8 text from `path` (or `fial://...` URI)."""
@@ -138,12 +165,19 @@ class FialClient:
 
     def read_bytes(self, path: str) -> ReadResult:
         """Read raw bytes and opaque metadata from `path`."""
-        result = self.call("vfs.read", {"path": normalize_path(path), "encoding": "base64"})
-        data = base64.b64decode(result["content"])
+        result = _expect_object(
+            self.call("vfs.read", {"path": normalize_path(path), "encoding": "base64"}),
+            "vfs.read",
+        )
+        raw_content = result.get("content")
+        if not isinstance(raw_content, str):
+            raise FialRPCError(-32603, "Invalid content in vfs.read response")
+        data = base64.b64decode(raw_content)
+        raw_meta = result.get("metadata")
         return ReadResult(
-            path=result["path"],
+            path=str(result.get("path", "")),
             data=data,
-            metadata=result.get("metadata", {}),
+            metadata=raw_meta if isinstance(raw_meta, dict) else {},
         )
 
     def write(
@@ -151,63 +185,57 @@ class FialClient:
         path: str,
         content: str,
         *,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         """Write UTF-8 text (and optional opaque metadata) to `path`."""
-        params: dict[str, Any] = {
+        params: JsonObject = {
             "path": normalize_path(path),
             "content": content,
             "encoding": "utf-8",
         }
         if metadata is not None:
             params["metadata"] = metadata
-        result = self.call("vfs.write", params)
-        return int(result["bytes_written"])
+        result = _expect_object(self.call("vfs.write", params), "vfs.write")
+        written = result.get("bytes_written", 0)
+        return int(written) if isinstance(written, (int, float)) else 0
 
     def write_bytes(
         self,
         path: str,
         data: bytes,
         *,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         """Write raw bytes (and optional opaque metadata) to `path`."""
-        params: dict[str, Any] = {
+        params: JsonObject = {
             "path": normalize_path(path),
             "content": base64.b64encode(data).decode("ascii"),
             "encoding": "base64",
         }
         if metadata is not None:
             params["metadata"] = metadata
-        result = self.call("vfs.write", params)
-        return int(result["bytes_written"])
+        result = _expect_object(self.call("vfs.write", params), "vfs.write")
+        written = result.get("bytes_written", 0)
+        return int(written) if isinstance(written, (int, float)) else 0
 
     def list(self, path: str = "/") -> list[Entry]:
         """List directory entries at `path`."""
-        result = self.call("vfs.list", {"path": normalize_path(path)})
-        return [
-            Entry(
-                name=e["name"],
-                path=e["path"],
-                kind=e["kind"],
-                size=e.get("size", 0),
-                mtime=e.get("mtime", 0.0),
-                metadata=e.get("metadata", {}),
-            )
-            for e in result["entries"]
-        ]
+        result = _expect_object(
+            self.call("vfs.list", {"path": normalize_path(path)}),
+            "vfs.list",
+        )
+        raw_entries = result.get("entries")
+        if not isinstance(raw_entries, list):
+            return []
+        return [_parse_entry(e) for e in raw_entries if isinstance(e, dict)]
 
     def stat(self, path: str) -> Entry:
         """Return Entry metadata for `path`, or raise NotFoundError."""
-        e = self.call("vfs.stat", {"path": normalize_path(path)})
-        return Entry(
-            name=e["name"],
-            path=e["path"],
-            kind=e["kind"],
-            size=e.get("size", 0),
-            mtime=e.get("mtime", 0.0),
-            metadata=e.get("metadata", {}),
+        result = _expect_object(
+            self.call("vfs.stat", {"path": normalize_path(path)}),
+            "vfs.stat",
         )
+        return _parse_entry(result)
 
     def exists(self, path: str) -> bool:
         """Return True if `path` exists, False otherwise."""
@@ -219,8 +247,8 @@ class FialClient:
 
     def delete(self, path: str, *, recursive: bool = False) -> bool:
         """Delete a file or directory at `path`."""
-        result = self.call(
+        result = _expect_object(
+            self.call("vfs.delete", {"path": normalize_path(path), "recursive": recursive}),
             "vfs.delete",
-            {"path": normalize_path(path), "recursive": recursive},
         )
-        return bool(result["deleted"])
+        return bool(result.get("deleted", False))

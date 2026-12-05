@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fial.providers import (
     InvalidPathError,
@@ -16,8 +17,10 @@ from fial.providers import (
     VFSProvider,
 )
 
+_MixinBase = unittest.TestCase if TYPE_CHECKING else object
 
-class ProviderContractMixin:
+
+class ProviderContractMixin(_MixinBase):
     provider: VFSProvider
 
     def test_write_read_stat_list_delete(self) -> None:

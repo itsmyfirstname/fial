@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 import email.utils
 import os
 import unittest
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from unittest import mock
 from urllib.parse import unquote
-import xml.etree.ElementTree as ET
 
 from fial.providers.base import (
     InvalidPathError,
     IsADirectoryError,
-    NotADirectoryError,
     NotFoundError,
     PermissionDeniedError,
     VFSError,
@@ -62,14 +61,10 @@ class FakeS3Server:
         key = decoded[len(bucket_prefix) + 1 :]
 
         if method == "PUT":
-            meta = {
-                k.lower(): v
-                for k, v in headers.items()
-                if k.lower().startswith("x-amz-meta-")
-            }
+            meta = {k.lower(): v for k, v in headers.items() if k.lower().startswith("x-amz-meta-")}
             self.objects[key] = _FakeObject(
                 data=body,
-                mtime=datetime(2026, 6, 15, 12, 30, 0, tzinfo=timezone.utc),
+                mtime=datetime(2026, 6, 15, 12, 30, 0, tzinfo=UTC),
                 meta_headers=meta,
             )
             return 200, {"ETag": '"fake-etag"'}, b""
@@ -102,9 +97,7 @@ class FakeS3Server:
 
         return self._xml_error(405, "MethodNotAllowed", f"Unsupported method {method}")
 
-    def _handle_list_v2(
-        self, query: dict[str, str]
-    ) -> tuple[int, dict[str, str], bytes]:
+    def _handle_list_v2(self, query: dict[str, str]) -> tuple[int, dict[str, str], bytes]:
         prefix = query.get("prefix", "")
         delimiter = query.get("delimiter")
         max_keys = min(int(query.get("max-keys", self.page_size)), self.page_size)
@@ -173,7 +166,7 @@ class TestSigV4Signing(unittest.TestCase):
             access_key="AKIAIOSFODNN7EXAMPLE",
             secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
             region="us-east-1",
-            now=datetime(2013, 5, 24, 0, 0, 0, tzinfo=timezone.utc),
+            now=datetime(2013, 5, 24, 0, 0, 0, tzinfo=UTC),
         )
 
         self.assertEqual(headers["x-amz-date"], "20130524T000000Z")
@@ -200,7 +193,7 @@ class TestSigV4Signing(unittest.TestCase):
             access_key="AKIAIOSFODNN7EXAMPLE",
             secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
             region="us-east-1",
-            now=datetime(2013, 5, 24, 0, 0, 0, tzinfo=timezone.utc),
+            now=datetime(2013, 5, 24, 0, 0, 0, tzinfo=UTC),
         )
 
         self.assertEqual(
@@ -221,7 +214,7 @@ class TestSigV4Signing(unittest.TestCase):
             secret_key="SECRET",
             region="eu-west-1",
             session_token="SESSION-TOKEN-123",
-            now=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            now=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
         )
         self.assertEqual(headers["x-amz-security-token"], "SESSION-TOKEN-123")
         self.assertIn("x-amz-security-token", headers["Authorization"])
@@ -260,9 +253,7 @@ class TestS3ProviderFeatures(unittest.TestCase):
         self.assertEqual(provider.secret_key, "env-sk")
         self.assertEqual(provider.session_token, "env-tok")
         self.assertEqual(provider.region, "ap-northeast-1")
-        self.assertEqual(
-            provider.endpoint, "https://s3.ap-northeast-1.amazonaws.com"
-        )
+        self.assertEqual(provider.endpoint, "https://s3.ap-northeast-1.amazonaws.com")
 
     def test_custom_endpoint_path_style_and_prefix(self) -> None:
         server = FakeS3Server("fial-bucket")
@@ -306,7 +297,9 @@ class TestS3ProviderFeatures(unittest.TestCase):
         self.assertEqual(dir_st.path, "/notes")
 
         root_entries = provider.list("/")
-        self.assertEqual([(e.name, e.kind, e.path) for e in root_entries], [("notes", "dir", "/notes")])
+        self.assertEqual(
+            [(e.name, e.kind, e.path) for e in root_entries], [("notes", "dir", "/notes")]
+        )
 
     def test_list_virtual_dirs_and_pagination(self) -> None:
         # Force 2 items per page to exercise continuation-token pagination
@@ -380,7 +373,7 @@ class TestS3ProviderFeatures(unittest.TestCase):
             if xml_code:
                 body = (
                     f"<Error><Code>{xml_code}</Code><Message>{message}</Message></Error>"
-                ).encode("utf-8")
+                ).encode()
 
             def fake_transport(method, path, query, headers, payload):
                 return status, {}, body

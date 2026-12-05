@@ -8,10 +8,11 @@ import os
 import subprocess
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlparse
 
+from ..types import JsonObject, Metadata, TransportFn
 from .base import (
     Entry,
     IsADirectoryError,
@@ -22,11 +23,6 @@ from .base import (
     VFSError,
     VFSProvider,
 )
-
-TransportFn = Callable[
-    [str, str, dict[str, str], dict[str, str], bytes | None],
-    tuple[int, dict[str, str], bytes],
-]
 
 _DEFAULT_ENDPOINT = "https://storage.googleapis.com"
 _META_KEY = "fial_metadata"
@@ -42,17 +38,20 @@ def _parse_rfc3339(ts: str | None) -> float:
         return 0.0
 
 
-def _encode_metadata(metadata: dict[str, Any] | None) -> dict[str, str]:
+def _encode_metadata(metadata: Metadata | None) -> dict[str, str]:
     if not metadata:
         return {}
     return {_META_KEY: json.dumps(metadata)}
 
 
-def _decode_metadata(raw_meta: dict[str, Any] | None) -> dict[str, Any]:
-    if not raw_meta or _META_KEY not in raw_meta:
+def _decode_metadata(raw_meta: object) -> Metadata:
+    if not isinstance(raw_meta, dict):
+        return {}
+    raw_val = raw_meta.get(_META_KEY)
+    if not isinstance(raw_val, str):
         return {}
     try:
-        parsed = json.loads(raw_meta[_META_KEY])
+        parsed = json.loads(raw_val)
         return parsed if isinstance(parsed, dict) else {}
     except (TypeError, json.JSONDecodeError):
         return {}
@@ -81,9 +80,7 @@ class _GCloudTokenProvider:
             ["gcloud", "auth", "print-access-token"],
         ):
             try:
-                proc = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=10, check=False
-                )
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
             except FileNotFoundError:
                 break
             if proc.returncode == 0 and proc.stdout.strip():
@@ -194,29 +191,25 @@ class GCSProvider(VFSProvider):
             )
         if status >= 500:
             raise VFSError(
-                f"GCS server error (HTTP {status}): "
-                f"{resp_body.decode('utf-8', errors='replace')}"
+                f"GCS server error (HTTP {status}): {resp_body.decode('utf-8', errors='replace')}"
             )
         return status, resp_headers, resp_body
 
-    def _get_object_meta(self, obj_name: str) -> dict[str, Any] | None:
+    def _get_object_meta(self, obj_name: str) -> JsonObject | None:
         encoded = quote(obj_name, safe="")
-        status, _, body = self._request(
-            "GET", f"/storage/v1/b/{self.bucket}/o/{encoded}"
-        )
+        status, _, body = self._request("GET", f"/storage/v1/b/{self.bucket}/o/{encoded}")
         if status == 404:
             return None
         if status != 200:
             raise VFSError(f"GCS stat failed (HTTP {status})")
-        return json.loads(body.decode("utf-8"))
+        parsed = json.loads(body.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else None
 
     def _has_prefix(self, dir_prefix: str) -> bool:
         query = {"delimiter": "/", "maxResults": "1"}
         if dir_prefix:
             query["prefix"] = dir_prefix
-        status, _, body = self._request(
-            "GET", f"/storage/v1/b/{self.bucket}/o", query=query
-        )
+        status, _, body = self._request("GET", f"/storage/v1/b/{self.bucket}/o", query=query)
         if status != 200:
             return False
         data = json.loads(body.decode("utf-8"))
@@ -257,7 +250,7 @@ class GCSProvider(VFSProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         if path == "/":
             raise IsADirectoryError("Cannot write to root directory", path="/")
@@ -265,19 +258,19 @@ class GCSProvider(VFSProvider):
 
         # Single-request multipart/related upload so bytes + metadata stay atomic
         boundary = f"fial_{uuid.uuid4().hex}"
-        obj_meta: dict[str, Any] = {"name": obj_name}
+        obj_meta: dict[str, str | dict[str, str]] = {"name": obj_name}
         encoded_meta = _encode_metadata(metadata)
         if encoded_meta:
             obj_meta["metadata"] = encoded_meta
 
         meta_json = json.dumps(obj_meta).encode("utf-8")
         body = (
-            f"--{boundary}\r\n"
-            f"Content-Type: application/json; charset=UTF-8\r\n\r\n"
-        ).encode("utf-8") + meta_json + (
-            f"\r\n--{boundary}\r\n"
-            f"Content-Type: application/octet-stream\r\n\r\n"
-        ).encode("utf-8") + data + f"\r\n--{boundary}--\r\n".encode("utf-8")
+            (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").encode()
+            + meta_json
+            + (f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+            + data
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
 
         status, _, resp_body = self._request(
             "POST",
@@ -291,8 +284,7 @@ class GCSProvider(VFSProvider):
         )
         if status not in (200, 201):
             raise VFSError(
-                f"GCS write failed (HTTP {status}): "
-                f"{resp_body.decode('utf-8', errors='replace')}",
+                f"GCS write failed (HTTP {status}): {resp_body.decode('utf-8', errors='replace')}",
                 path=path,
             )
         return len(data)
@@ -314,9 +306,7 @@ class GCSProvider(VFSProvider):
             if page_token:
                 query["pageToken"] = page_token
 
-            status, _, body = self._request(
-                "GET", f"/storage/v1/b/{self.bucket}/o", query=query
-            )
+            status, _, body = self._request("GET", f"/storage/v1/b/{self.bucket}/o", query=query)
             if status != 200:
                 raise VFSError(f"GCS list failed (HTTP {status})", path=path)
 
@@ -365,12 +355,16 @@ class GCSProvider(VFSProvider):
         obj_name = self._object_name(path)
         meta = self._get_object_meta(obj_name)
         if meta is not None:
+            raw_size = meta.get("size", 0)
+            size = int(raw_size) if isinstance(raw_size, (int, float, str)) else 0
+            raw_updated = meta.get("updated")
+            mtime = _parse_rfc3339(raw_updated if isinstance(raw_updated, str) else None)
             return Entry(
                 name=path.rsplit("/", 1)[-1],
                 path=path,
                 kind="file",
-                size=int(meta.get("size", 0)),
-                mtime=_parse_rfc3339(meta.get("updated")),
+                size=size,
+                mtime=mtime,
                 metadata=_decode_metadata(meta.get("metadata")),
             )
 
@@ -388,16 +382,12 @@ class GCSProvider(VFSProvider):
     def delete(self, path: str, *, recursive: bool = False) -> bool:
         if path == "/":
             if not recursive:
-                raise IsADirectoryError(
-                    "Cannot delete root without recursive=True", path="/"
-                )
+                raise IsADirectoryError("Cannot delete root without recursive=True", path="/")
             return self._delete_prefix(self._dir_prefix("/"))
 
         obj_name = self._object_name(path)
         encoded = quote(obj_name, safe="")
-        status, _, _ = self._request(
-            "DELETE", f"/storage/v1/b/{self.bucket}/o/{encoded}"
-        )
+        status, _, _ = self._request("DELETE", f"/storage/v1/b/{self.bucket}/o/{encoded}")
         if status in (200, 204):
             return True
         if status != 404:
@@ -423,17 +413,13 @@ class GCSProvider(VFSProvider):
                 query["prefix"] = dir_prefix
             if page_token:
                 query["pageToken"] = page_token
-            status, _, body = self._request(
-                "GET", f"/storage/v1/b/{self.bucket}/o", query=query
-            )
+            status, _, body = self._request("GET", f"/storage/v1/b/{self.bucket}/o", query=query)
             if status != 200:
                 raise VFSError(f"GCS list for delete failed (HTTP {status})")
             payload = json.loads(body.decode("utf-8"))
             for item in payload.get("items", []):
                 encoded = quote(item["name"], safe="")
-                d_status, _, _ = self._request(
-                    "DELETE", f"/storage/v1/b/{self.bucket}/o/{encoded}"
-                )
+                d_status, _, _ = self._request("DELETE", f"/storage/v1/b/{self.bucket}/o/{encoded}")
                 if d_status in (200, 204):
                     deleted_any = True
             page_token = payload.get("nextPageToken")

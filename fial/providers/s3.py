@@ -8,18 +8,18 @@ zero third-party dependencies.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
 import email.utils
 import hashlib
 import hmac
 import http.client
 import json
 import os
-from typing import Any
-from urllib.parse import quote, urlsplit
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
+from urllib.parse import quote, urlsplit
 
+from ..types import Metadata, S3ObjectSummary
 from .base import (
     Entry,
     InvalidPathError,
@@ -34,7 +34,7 @@ from .base import (
 
 _METADATA_HEADER = "x-amz-meta-fial-metadata"
 
-TransportFn = Callable[
+type TransportFn = Callable[
     [str, str, dict[str, str], dict[str, str], bytes],
     tuple[int, Mapping[str, str], bytes],
 ]
@@ -54,9 +54,7 @@ def _canonical_query_string(
     if not query:
         return ""
     items = list(query.items()) if isinstance(query, Mapping) else list(query)
-    encoded = sorted(
-        (_uri_encode(str(k)), _uri_encode(str(v))) for k, v in items
-    )
+    encoded = sorted((_uri_encode(str(k)), _uri_encode(str(v))) for k, v in items)
     return "&".join(f"{k}={v}" for k, v in encoded)
 
 
@@ -80,7 +78,7 @@ def sign_s3_request(
     Returns a new dictionary of request headers including `x-amz-date`,
     `x-amz-content-sha256`, optional `x-amz-security-token`, and `Authorization`.
     """
-    dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    dt = (now or datetime.now(UTC)).astimezone(UTC)
     amz_date = dt.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = dt.strftime("%Y%m%d")
     payload_hash = hashlib.sha256(payload).hexdigest()
@@ -91,17 +89,14 @@ def sign_s3_request(
     managed = {"x-amz-date", "x-amz-content-sha256", "authorization"}
     if session_token is not None:
         managed.add("x-amz-security-token")
-    out_headers = {
-        k: v for k, v in out_headers.items() if k.lower() not in managed
-    }
+    out_headers = {k: v for k, v in out_headers.items() if k.lower() not in managed}
     out_headers["x-amz-date"] = amz_date
     out_headers["x-amz-content-sha256"] = payload_hash
     if session_token:
         out_headers["x-amz-security-token"] = session_token
 
     normalized = sorted(
-        (k.lower(), " ".join(str(v).strip().split()))
-        for k, v in out_headers.items()
+        (k.lower(), " ".join(str(v).strip().split())) for k, v in out_headers.items()
     )
     canonical_headers = "".join(f"{k}:{v}\n" for k, v in normalized)
     signed_headers = ";".join(k for k, _ in normalized)
@@ -120,9 +115,7 @@ def sign_s3_request(
     )
 
     credential_scope = f"{date_stamp}/{region}/{service}/aws4_request"
-    canonical_request_hash = hashlib.sha256(
-        canonical_request.encode("utf-8")
-    ).hexdigest()
+    canonical_request_hash = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
     string_to_sign = "\n".join(
         [
             "AWS4-HMAC-SHA256",
@@ -132,13 +125,11 @@ def sign_s3_request(
         ]
     )
 
-    k_date = _hmac_sha256(f"AWS4{secret_key}".encode("utf-8"), date_stamp)
+    k_date = _hmac_sha256(f"AWS4{secret_key}".encode(), date_stamp)
     k_region = _hmac_sha256(k_date, region)
     k_service = _hmac_sha256(k_region, service)
     k_signing = _hmac_sha256(k_service, "aws4_request")
-    signature = hmac.new(
-        k_signing, string_to_sign.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
+    signature = hmac.new(k_signing, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
 
     out_headers["Authorization"] = (
         f"AWS4-HMAC-SHA256 Credential={access_key}/{credential_scope}, "
@@ -164,7 +155,7 @@ def _parse_iso8601(value: str | None) -> float:
     except ValueError:
         return 0.0
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.timestamp()
 
 
@@ -178,21 +169,21 @@ def _parse_http_date(value: str | None) -> float:
     if dt is None:
         return 0.0
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.timestamp()
 
 
-def _encode_metadata(metadata: dict[str, Any] | None) -> dict[str, str]:
+def _encode_metadata(metadata: Metadata | None) -> dict[str, str]:
     if not metadata:
         return {}
     encoded = json.dumps(metadata, separators=(",", ":"), ensure_ascii=True)
     return {_METADATA_HEADER: encoded}
 
 
-def _decode_metadata(headers: Mapping[str, str]) -> dict[str, Any]:
+def _decode_metadata(headers: Mapping[str, str]) -> Metadata:
     lowered = {k.lower(): v for k, v in headers.items()}
     raw_json = lowered.get(_METADATA_HEADER)
-    result: dict[str, Any] = {}
+    result: Metadata = {}
     if raw_json:
         try:
             parsed = json.loads(raw_json)
@@ -249,19 +240,13 @@ class S3Provider(VFSProvider):
         self.prefix = prefix.strip("/")
         self.region = region or os.environ.get("AWS_REGION") or "us-east-1"
         self.access_key = (
-            access_key
-            if access_key is not None
-            else os.environ.get("AWS_ACCESS_KEY_ID")
+            access_key if access_key is not None else os.environ.get("AWS_ACCESS_KEY_ID")
         )
         self.secret_key = (
-            secret_key
-            if secret_key is not None
-            else os.environ.get("AWS_SECRET_ACCESS_KEY")
+            secret_key if secret_key is not None else os.environ.get("AWS_SECRET_ACCESS_KEY")
         )
         self.session_token = (
-            session_token
-            if session_token is not None
-            else os.environ.get("AWS_SESSION_TOKEN")
+            session_token if session_token is not None else os.environ.get("AWS_SESSION_TOKEN")
         )
         self.timeout = timeout
         self._transport = transport
@@ -331,13 +316,9 @@ class S3Provider(VFSProvider):
 
         conn: http.client.HTTPConnection
         if self._scheme == "https":
-            conn = http.client.HTTPSConnection(
-                self._host, self._port, timeout=self.timeout
-            )
+            conn = http.client.HTTPSConnection(self._host, self._port, timeout=self.timeout)
         else:
-            conn = http.client.HTTPConnection(
-                self._host, self._port, timeout=self.timeout
-            )
+            conn = http.client.HTTPConnection(self._host, self._port, timeout=self.timeout)
 
         try:
             conn.request(
@@ -391,9 +372,7 @@ class S3Provider(VFSProvider):
 
     def _raise_for_status(self, status: int, body: bytes, path: str) -> None:
         code, message = _parse_s3_error(body)
-        detail = f"{code}: {message}" if code and message else (
-            message or code or f"HTTP {status}"
-        )
+        detail = f"{code}: {message}" if code and message else (message or code or f"HTTP {status}")
 
         if status == 404 or code in ("NoSuchKey", "NoSuchBucket"):
             raise NotFoundError(f"Path not found ({detail}): {path}", path=path)
@@ -403,9 +382,7 @@ class S3Provider(VFSProvider):
             "SignatureDoesNotMatch",
             "ExpiredToken",
         ):
-            raise PermissionDeniedError(
-                f"Access denied ({detail}): {path}", path=path
-            )
+            raise PermissionDeniedError(f"Access denied ({detail}): {path}", path=path)
         raise VFSError(f"S3 request failed ({detail}): {path}", path=path)
 
     def _list_objects_v2(
@@ -416,7 +393,7 @@ class S3Provider(VFSProvider):
         max_keys: int | None = None,
         continuation_token: str | None = None,
         path: str = "/",
-    ) -> tuple[list[dict[str, Any]], list[str], str | None]:
+    ) -> tuple[list[S3ObjectSummary], list[str], str | None]:
         query: dict[str, str] = {"list-type": "2"}
         if prefix:
             query["prefix"] = prefix
@@ -427,9 +404,7 @@ class S3Provider(VFSProvider):
         if continuation_token:
             query["continuation-token"] = continuation_token
 
-        status, _, body = self._request(
-            "GET", self._raw_bucket_path(), query=query
-        )
+        status, _, body = self._request("GET", self._raw_bucket_path(), query=query)
         if status != 200:
             self._raise_for_status(status, body, path)
 
@@ -438,7 +413,7 @@ class S3Provider(VFSProvider):
         except ET.ParseError as exc:
             raise VFSError(f"Invalid S3 XML response: {exc}", path=path) from exc
 
-        contents: list[dict[str, Any]] = []
+        contents: list[S3ObjectSummary] = []
         common_prefixes: list[str] = []
         is_truncated = False
         next_token: str | None = None
@@ -446,17 +421,19 @@ class S3Provider(VFSProvider):
         for child in root:
             tag = _strip_ns(child.tag)
             if tag == "Contents":
-                item: dict[str, Any] = {}
+                obj_key: str | None = None
+                obj_size = 0
+                obj_mtime = 0.0
                 for sub in child:
                     sub_tag = _strip_ns(sub.tag)
                     if sub_tag == "Key" and sub.text is not None:
-                        item["key"] = sub.text
+                        obj_key = sub.text
                     elif sub_tag == "Size" and sub.text is not None:
-                        item["size"] = int(sub.text)
+                        obj_size = int(sub.text)
                     elif sub_tag == "LastModified" and sub.text is not None:
-                        item["mtime"] = _parse_iso8601(sub.text)
-                if "key" in item:
-                    contents.append(item)
+                        obj_mtime = _parse_iso8601(sub.text)
+                if obj_key is not None:
+                    contents.append(S3ObjectSummary(key=obj_key, size=obj_size, mtime=obj_mtime))
             elif tag == "CommonPrefixes":
                 for sub in child:
                     if _strip_ns(sub.tag) == "Prefix" and sub.text:
@@ -503,7 +480,7 @@ class S3Provider(VFSProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         self._validate_path(path)
         if path == "/":
@@ -547,9 +524,7 @@ class S3Provider(VFSProvider):
                 rel = cp[len(dir_prefix) :].rstrip("/")
                 if not rel or "/" in rel:
                     continue
-                entry_path = (
-                    f"/{rel}" if path == "/" else f"{path.rstrip('/')}/{rel}"
-                )
+                entry_path = f"/{rel}" if path == "/" else f"{path.rstrip('/')}/{rel}"
                 entries[rel] = Entry(
                     name=rel,
                     path=entry_path,
@@ -559,7 +534,7 @@ class S3Provider(VFSProvider):
                 )
 
             for obj in contents:
-                key = obj["key"]
+                key = obj.key
                 if key == dir_prefix:
                     continue
                 rel = key[len(dir_prefix) :]
@@ -570,8 +545,8 @@ class S3Provider(VFSProvider):
                     name=rel,
                     path=entry_path,
                     kind="file",
-                    size=int(obj.get("size", 0)),
-                    mtime=float(obj.get("mtime", 0.0)),
+                    size=obj.size,
+                    mtime=obj.mtime,
                 )
 
             if not token:
@@ -632,14 +607,12 @@ class S3Provider(VFSProvider):
                 continuation_token=token,
                 path=path,
             )
-            keys.extend(obj["key"] for obj in contents)
+            keys.extend(obj.key for obj in contents)
             if not token:
                 break
 
         for key in keys:
-            status, _, body = self._request(
-                "DELETE", self._raw_object_path(key)
-            )
+            status, _, body = self._request("DELETE", self._raw_object_path(key))
             if status not in (200, 204, 404):
                 self._raise_for_status(status, body, self._path_from_key(key))
         return bool(keys)
@@ -648,17 +621,13 @@ class S3Provider(VFSProvider):
         self._validate_path(path)
         if path == "/":
             if not recursive:
-                raise IsADirectoryError(
-                    "Cannot delete root without recursive=True", path="/"
-                )
+                raise IsADirectoryError("Cannot delete root without recursive=True", path="/")
             return self._delete_prefix(self._dir_prefix("/"), path="/")
 
         key = self._key_for_path(path)
         status, _, body = self._request("HEAD", self._raw_object_path(key))
         if status == 200:
-            del_status, _, del_body = self._request(
-                "DELETE", self._raw_object_path(key)
-            )
+            del_status, _, del_body = self._request("DELETE", self._raw_object_path(key))
             if del_status not in (200, 204):
                 self._raise_for_status(del_status, del_body, path)
             return True

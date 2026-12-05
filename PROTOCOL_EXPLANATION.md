@@ -24,7 +24,7 @@ As we discussed earlier, a protocol is just a **string convention**. The actual 
 ```python
 # These are all just strings - the magic happens in the handler
 url1 = "fial://memory/agent1/session1.txt"
-url2 = "fial://knowledge/tech_docs/api_reference.md" 
+url2 = "fial://knowledge/tech_docs/api_reference.md"
 url3 = "fial://skills/planning/plan_generator.py"
 ```
 
@@ -67,7 +67,7 @@ Same protocol, different backends:
 # Local filesystem backend
 fs_local = FialFileSystem(local_storage_handler)
 
-# S3 backend  
+# S3 backend
 fs_s3 = FialFileSystem(s3_storage_handler)
 
 # Database backend

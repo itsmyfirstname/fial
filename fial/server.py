@@ -8,18 +8,18 @@ import os
 import socketserver
 import threading
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlparse
 
-from .protocol import FialDispatcher, PROTOCOL_VERSION
+from .protocol import PROTOCOL_VERSION, FialDispatcher
 from .providers.base import VFSProvider
+from .types import ListenAddress, TCPListenAddress, UnixListenAddress
 
 DEFAULT_SOCKET_PATH = Path("~/.fial/fial.sock")
 DEFAULT_ENDPOINT = f"unix://{DEFAULT_SOCKET_PATH}"
 
 
-def parse_listen_address(listen: str) -> tuple[str, Any]:
-    """Parse a listen URI into ('unix', Path) or ('tcp', (host, port)).
+def parse_listen_address(listen: str) -> ListenAddress:
+    """Parse a listen URI into a `UnixListenAddress` or `TCPListenAddress`.
 
     Supported forms:
         unix:///tmp/fial.sock
@@ -31,13 +31,13 @@ def parse_listen_address(listen: str) -> tuple[str, Any]:
         raw_path = listen[len("unix://") :]
         if not raw_path:
             raise ValueError("Unix socket path cannot be empty")
-        return ("unix", Path(raw_path).expanduser())
+        return UnixListenAddress(path=Path(raw_path).expanduser())
 
     if listen.startswith(("http://", "tcp://")):
         parsed = urlparse(listen)
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port if parsed.port is not None else 7331
-        return ("tcp", (host, port))
+        return TCPListenAddress(host=host, port=port)
 
     raise ValueError(
         f"Unsupported listen URI {listen!r} (expected unix://..., http://..., or tcp://...)"
@@ -52,15 +52,21 @@ class _ThreadingUnixHTTPServer(
 
     daemon_threads = True
     allow_reuse_address = True
+    server_name: str = "localhost"
+    server_port: int = 0
 
     def server_bind(self) -> None:
         super().server_bind()
-        os.chmod(self.server_address, 0o600)
+        if isinstance(self.server_address, (str, bytes)):
+            os.chmod(self.server_address, 0o600)
         self.server_name = "localhost"
         self.server_port = 0
 
 
-def _make_handler(dispatcher: FialDispatcher, quiet: bool) -> type[http.server.BaseHTTPRequestHandler]:
+def _make_handler(
+    dispatcher: FialDispatcher,
+    quiet: bool,
+) -> type[http.server.BaseHTTPRequestHandler]:
     class FialHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -70,7 +76,7 @@ def _make_handler(dispatcher: FialDispatcher, quiet: bool) -> type[http.server.B
                 return "unix"
             return super().address_string()
 
-        def log_message(self, format: str, *args: Any) -> None:
+        def log_message(self, format: str, *args: object) -> None:
             if not quiet:
                 super().log_message(format, *args)
 
@@ -84,9 +90,7 @@ def _make_handler(dispatcher: FialDispatcher, quiet: bool) -> type[http.server.B
 
         def do_GET(self) -> None:
             if self.path == "/health":
-                payload = json.dumps(
-                    {"status": "ok", "protocol": PROTOCOL_VERSION}
-                ).encode("utf-8")
+                payload = json.dumps({"status": "ok", "protocol": PROTOCOL_VERSION}).encode("utf-8")
                 self._send_json(200, payload)
                 return
             self._send_json(404, b'{"error":"not found"}')
@@ -122,31 +126,32 @@ class FialServer:
         self.dispatcher = FialDispatcher(provider)
         self.listen = listen
         self.quiet = quiet
-        self._kind, self._addr = parse_listen_address(listen)
+        self._address: ListenAddress = parse_listen_address(listen)
         self._httpd: http.server.HTTPServer | _ThreadingUnixHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
     @property
     def endpoint(self) -> str:
         """Resolved endpoint URI clients should connect to."""
-        if self._kind == "unix":
-            return f"unix://{self._addr}"
-        if self._httpd is not None:
-            host, port = self._httpd.server_address[:2]
-            return f"http://{host}:{port}"
-        host, port = self._addr
-        return f"http://{host}:{port}"
+        match self._address:
+            case UnixListenAddress(path=sock_path):
+                return f"unix://{sock_path}"
+            case TCPListenAddress(host=host, port=port):
+                if isinstance(self._httpd, http.server.HTTPServer):
+                    bound_host, bound_port = self._httpd.server_address[:2]
+                    return f"http://{bound_host}:{bound_port}"
+                return f"http://{host}:{port}"
 
     def _build_server(self) -> http.server.HTTPServer | _ThreadingUnixHTTPServer:
         handler_cls = _make_handler(self.dispatcher, quiet=self.quiet)
-        if self._kind == "unix":
-            sock_path: Path = self._addr
-            sock_path.parent.mkdir(parents=True, exist_ok=True)
-            if sock_path.exists():
-                sock_path.unlink()
-            return _ThreadingUnixHTTPServer(str(sock_path), handler_cls)
-
-        return http.server.ThreadingHTTPServer(self._addr, handler_cls)
+        match self._address:
+            case UnixListenAddress(path=sock_path):
+                sock_path.parent.mkdir(parents=True, exist_ok=True)
+                if sock_path.exists():
+                    sock_path.unlink()
+                return _ThreadingUnixHTTPServer(str(sock_path), handler_cls)
+            case TCPListenAddress(host=host, port=port):
+                return http.server.ThreadingHTTPServer((host, port), handler_cls)
 
     def start(self) -> str:
         """Start serving in a background daemon thread and return the endpoint."""
@@ -178,13 +183,11 @@ class FialServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        if self._kind == "unix":
-            sock_path: Path = self._addr
-            if sock_path.exists():
-                try:
-                    sock_path.unlink()
-                except OSError:
-                    pass
+        if isinstance(self._address, UnixListenAddress) and self._address.path.exists():
+            try:
+                self._address.path.unlink()
+            except OSError:
+                pass
 
     def __enter__(self) -> FialServer:
         self.start()

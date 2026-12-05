@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
+from ..types import Metadata
 from .base import (
     Entry,
     IsADirectoryError,
@@ -20,7 +20,7 @@ from .base import (
 class _MemFile:
     data: bytes
     mtime: float
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: Metadata = field(default_factory=dict)
 
 
 class MemoryProvider(VFSProvider):
@@ -40,16 +40,12 @@ class MemoryProvider(VFSProvider):
         for i in range(1, len(parts)):
             ancestor = "/" + "/".join(parts[:i])
             if ancestor in self._files:
-                raise NotADirectoryError(
-                    f"Parent path is a file: {ancestor}", path=ancestor
-                )
+                raise NotADirectoryError(f"Parent path is a file: {ancestor}", path=ancestor)
 
     def read(self, path: str) -> ReadResult:
         if path in self._files:
             entry = self._files[path]
-            return ReadResult(
-                path=path, data=entry.data, metadata=dict(entry.metadata)
-            )
+            return ReadResult(path=path, data=entry.data, metadata=dict(entry.metadata))
         if self._is_dir(path):
             raise IsADirectoryError(f"Path is a directory: {path}", path=path)
         raise NotFoundError(f"Path not found: {path}", path=path)
@@ -58,7 +54,7 @@ class MemoryProvider(VFSProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         if path == "/" or self._is_dir(path):
             raise IsADirectoryError(f"Cannot write to directory: {path}", path=path)
@@ -121,9 +117,7 @@ class MemoryProvider(VFSProvider):
         if self._is_dir(path):
             name = "/" if path == "/" else path.rsplit("/", 1)[-1]
             prefix = "/" if path == "/" else path + "/"
-            mtimes = [
-                f.mtime for p, f in self._files.items() if p.startswith(prefix)
-            ]
+            mtimes = [f.mtime for p, f in self._files.items() if p.startswith(prefix)]
             return Entry(
                 name=name,
                 path=path,

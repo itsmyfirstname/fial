@@ -7,8 +7,8 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
 
+from ..types import Metadata
 from .base import (
     Entry,
     InvalidPathError,
@@ -49,18 +49,19 @@ class LocalProvider(VFSProvider):
         rel = path.lstrip("/")
         return self._meta_root / f"{rel}.json"
 
-    def _read_metadata(self, path: str) -> dict[str, Any]:
+    def _read_metadata(self, path: str) -> Metadata:
         if path == "/":
             return {}
         meta_file = self._meta_path(path)
         if not meta_file.is_file():
             return {}
         try:
-            return json.loads(meta_file.read_text(encoding="utf-8"))
+            loaded = json.loads(meta_file.read_text(encoding="utf-8"))
+            return loaded if isinstance(loaded, dict) else {}
         except (OSError, json.JSONDecodeError):
             return {}
 
-    def _write_metadata(self, path: str, metadata: dict[str, Any] | None) -> None:
+    def _write_metadata(self, path: str, metadata: Metadata | None) -> None:
         meta_file = self._meta_path(path)
         if not metadata:
             if meta_file.exists():
@@ -85,7 +86,7 @@ class LocalProvider(VFSProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         if path == "/":
             raise IsADirectoryError("Cannot write to root directory", path="/")

@@ -86,6 +86,38 @@ print(client.list("/anything"))
 | `vfs.stat` | `{"path"}` | `{"name", "path", "kind", "size", "mtime", "metadata"}` |
 | `vfs.delete` | `{"path", "recursive"?: false}` | `{"path", "deleted"}` |
 
+## Agent Plugin Installation
+
+This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.json`, `rules/AGENTS.md`, and `skills/fial/SKILL.md`) with a single installer for **AGY**, **Claude Code**, **GitHub Copilot**, **Pi Dev**, and **OpenCode**:
+
+```bash
+# Install for all five agents (user scope, symlinks by default)
+./scripts/install.sh --agent all
+
+# Or pick specific agents / project scope
+./scripts/install.sh --agent agy --agent claude
+./scripts/install.sh --agent copilot --scope project --target /path/to/repo
+./scripts/install.sh --agent all --with-cli    # also runs `pip install -e .`
+./scripts/install.sh --agent all --uninstall   # clean removal
+```
+
+| Agent | User Scope Path | Project Scope Path | Native Install |
+| :--- | :--- | :--- | :--- |
+| **AGY** | `~/.gemini/config/plugins/fial` | `.agents/plugins/fial` | `agy plugin install /path/to/fial` |
+| **Claude Code** | `~/.claude/skills/fial` | `.claude/skills/fial` | `claude plugin install /path/to/fial` |
+| **Copilot** | `~/.copilot/skills/fial` | `.github/skills/fial` | `./scripts/install.sh --agent copilot` |
+| **Pi Dev** | `~/.pi/agent/skills/fial` | `.pi/skills/fial` | `./scripts/install.sh --agent pi` |
+| **OpenCode** | `~/.config/opencode/skills/fial` | `.opencode/skills/fial` | `./scripts/install.sh --agent opencode` |
+
+### Daemon Setup Helper
+
+Write `~/.fial/config.env` and optionally install a `systemd --user` service (`fiald.service`):
+
+```bash
+./scripts/setup-daemon.sh --provider local --root ~/.fial/data --systemd
+./scripts/setup-daemon.sh --provider gcs --bucket mehays-fial --systemd --enable
+```
+
 ## Running Tests
 
 ```bash

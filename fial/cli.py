@@ -6,9 +6,21 @@ import argparse
 import json
 import signal
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
+from .cli_args import (
+    CLICommand,
+    DaemonArgs,
+    LsArgs,
+    PingArgs,
+    ReadArgs,
+    RmArgs,
+    StatArgs,
+    WriteArgs,
+    from_namespace,
+)
 from .client import FialClient
+from .errors import CLIValidationError, VFSError
 from .providers import (
     GCSProvider,
     LocalProvider,
@@ -16,50 +28,45 @@ from .providers import (
     NFSProvider,
     S3Provider,
     SMBProvider,
-    VFSError,
     VFSProvider,
 )
 from .server import DEFAULT_ENDPOINT, FialServer
 
 
-def _build_provider(args: argparse.Namespace) -> VFSProvider:
-    name = args.provider
-    if name == "memory":
-        return MemoryProvider()
-    if name == "local":
-        return LocalProvider(args.root)
-    if name == "gcs":
-        if not args.bucket:
-            raise ValueError("--bucket is required when --provider=gcs")
-        kwargs = {"prefix": args.prefix}
-        if args.endpoint:
-            kwargs["endpoint"] = args.endpoint
-        return GCSProvider(args.bucket, **kwargs)
-    if name == "s3":
-        if not args.bucket:
-            raise ValueError("--bucket is required when --provider=s3")
-        return S3Provider(
-            args.bucket,
-            prefix=args.prefix,
-            region=args.region,
-            endpoint=args.endpoint,
-        )
-    if name == "nfs":
-        return NFSProvider(
-            args.root,
-            subdir=args.subdir,
-            require_mount=not args.no_require_mount,
-        )
-    if name == "smb":
-        return SMBProvider(
-            args.root,
-            subdir=args.subdir,
-            require_mount=not args.no_require_mount,
-        )
-    raise ValueError(f"Unknown provider: {name!r}")
+def _build_provider(args: DaemonArgs) -> VFSProvider:
+    match args.provider:
+        case "memory":
+            return MemoryProvider()
+        case "local":
+            return LocalProvider(args.root)
+        case "gcs":
+            assert args.bucket is not None
+            if args.endpoint is not None:
+                return GCSProvider(args.bucket, prefix=args.prefix, endpoint=args.endpoint)
+            return GCSProvider(args.bucket, prefix=args.prefix)
+        case "s3":
+            assert args.bucket is not None
+            return S3Provider(
+                args.bucket,
+                prefix=args.prefix,
+                region=args.region,
+                endpoint=args.endpoint,
+            )
+        case "nfs":
+            return NFSProvider(
+                args.root,
+                subdir=args.subdir,
+                require_mount=not args.no_require_mount,
+            )
+        case "smb":
+            return SMBProvider(
+                args.root,
+                subdir=args.subdir,
+                require_mount=not args.no_require_mount,
+            )
 
 
-def _cmd_daemon(args: argparse.Namespace) -> int:
+def _cmd_daemon(args: DaemonArgs) -> int:
     provider = _build_provider(args)
     server = FialServer(provider, listen=args.listen, quiet=args.quiet)
 
@@ -80,16 +87,16 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_ping(args: argparse.Namespace) -> int:
+def _cmd_ping(args: PingArgs) -> int:
     client = FialClient(args.host)
     print(json.dumps(client.ping()))
     return 0
 
 
-def _cmd_ls(args: argparse.Namespace) -> int:
+def _cmd_ls(args: LsArgs) -> int:
     client = FialClient(args.host)
     entries = client.list(args.path)
-    if args.json:
+    if args.as_json:
         print(json.dumps([e.to_dict() for e in entries], indent=2))
         return 0
     for entry in entries:
@@ -99,7 +106,7 @@ def _cmd_ls(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_read(args: argparse.Namespace) -> int:
+def _cmd_read(args: ReadArgs) -> int:
     client = FialClient(args.host)
     res = client.read_bytes(args.path)
     sys.stdout.buffer.write(res.data)
@@ -108,27 +115,26 @@ def _cmd_read(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_write(args: argparse.Namespace) -> int:
+def _cmd_write(args: WriteArgs) -> int:
     client = FialClient(args.host)
     if args.content is None or args.content == "-":
         data = sys.stdin.buffer.read()
     else:
         data = args.content.encode("utf-8")
 
-    metadata = json.loads(args.meta) if args.meta else None
-    written = client.write_bytes(args.path, data, metadata=metadata)
+    written = client.write_bytes(args.path, data, metadata=args.metadata)
     print(f"wrote {written} bytes to {args.path}")
     return 0
 
 
-def _cmd_stat(args: argparse.Namespace) -> int:
+def _cmd_stat(args: StatArgs) -> int:
     client = FialClient(args.host)
     entry = client.stat(args.path)
     print(json.dumps(entry.to_dict(), indent=2))
     return 0
 
 
-def _cmd_rm(args: argparse.Namespace) -> int:
+def _cmd_rm(args: RmArgs) -> int:
     client = FialClient(args.host)
     deleted = client.delete(args.path, recursive=args.recursive)
     if not deleted:
@@ -199,43 +205,66 @@ def build_parser() -> argparse.ArgumentParser:
         help="AWS region for the s3 provider (default: us-east-1)",
     )
     p_daemon.add_argument("-q", "--quiet", action="store_true", help="Suppress request logs")
-    p_daemon.set_defaults(func=_cmd_daemon)
 
-    p_ping = sub.add_parser("ping", help="Check daemon connectivity")
-    p_ping.set_defaults(func=_cmd_ping)
+    sub.add_parser("ping", help="Check daemon connectivity")
 
     p_ls = sub.add_parser("ls", help="List directory entries")
     p_ls.add_argument("path", nargs="?", default="/", help="Path or fial:// URI (default: /)")
     p_ls.add_argument("--json", action="store_true", help="Output raw JSON")
-    p_ls.set_defaults(func=_cmd_ls)
 
     p_read = sub.add_parser("read", help="Read file contents")
     p_read.add_argument("path", help="Path or fial:// URI")
-    p_read.set_defaults(func=_cmd_read)
 
     p_write = sub.add_parser("write", help="Write file contents (or pipe via stdin)")
     p_write.add_argument("path", help="Path or fial:// URI")
     p_write.add_argument("content", nargs="?", default=None, help="Text content, or '-' for stdin")
     p_write.add_argument("--meta", default=None, help="Optional JSON object of opaque metadata")
-    p_write.set_defaults(func=_cmd_write)
 
     p_stat = sub.add_parser("stat", help="Inspect file or directory metadata")
     p_stat.add_argument("path", help="Path or fial:// URI")
-    p_stat.set_defaults(func=_cmd_stat)
 
     p_rm = sub.add_parser("rm", help="Delete a file or directory")
-    p_rm.add_argument("-r", "--recursive", action="store_true", help="Delete directories recursively")
+    p_rm.add_argument(
+        "-r", "--recursive", action="store_true", help="Delete directories recursively"
+    )
     p_rm.add_argument("path", help="Path or fial:// URI")
-    p_rm.set_defaults(func=_cmd_rm)
 
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def parse_command(argv: Sequence[str] | None = None) -> CLICommand:
+    """Parse CLI arguments into a validated `CLICommand` dataclass."""
     parser = build_parser()
-    args = parser.parse_args(argv)
+    ns = parser.parse_args(argv)
+    return from_namespace(ns)
+
+
+def dispatch_command(cmd: CLICommand) -> int:
+    """Execute a validated `CLICommand` dataclass."""
+    match cmd:
+        case DaemonArgs():
+            return _cmd_daemon(cmd)
+        case PingArgs():
+            return _cmd_ping(cmd)
+        case LsArgs():
+            return _cmd_ls(cmd)
+        case ReadArgs():
+            return _cmd_read(cmd)
+        case WriteArgs():
+            return _cmd_write(cmd)
+        case StatArgs():
+            return _cmd_stat(cmd)
+        case RmArgs():
+            return _cmd_rm(cmd)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     try:
-        return int(args.func(args))
+        cmd = parse_command(argv)
+        return dispatch_command(cmd)
+    except CLIValidationError as exc:
+        print(f"argument error: {exc}", file=sys.stderr)
+        return 2
     except VFSError as exc:
         print(f"error ({exc.code}): {exc.message}", file=sys.stderr)
         return 1

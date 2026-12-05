@@ -5,9 +5,11 @@ from __future__ import annotations
 import errno
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import TypeVar
 
+from ..types import Metadata, SMBMountInfo
 from .base import Entry, InvalidPathError, ReadResult, VFSError
 from .local import LocalProvider
 
@@ -80,14 +82,14 @@ class SMBProvider(LocalProvider):
 
         self._with_retry(lambda: super(SMBProvider, self).__init__(root))
 
-    def mount_info(self) -> dict[str, Any] | None:
+    def mount_info(self) -> SMBMountInfo | None:
         """Return mount metadata if `mount_path` is backed by an active SMB/CIFS mount."""
         try:
             content = self.mounts_file.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return None
 
-        best_match: dict[str, Any] | None = None
+        best_match: SMBMountInfo | None = None
         best_depth = -1
 
         for raw_line in content.splitlines():
@@ -128,8 +130,7 @@ class SMBProvider(LocalProvider):
     def _ensure_mounted(self, *, path: str | None = None) -> None:
         if not self.is_mounted():
             raise VFSError(
-                f"SMB/CIFS share is not mounted at {self.mount_path} "
-                f"(checked {self.mounts_file})",
+                f"SMB/CIFS share is not mounted at {self.mount_path} (checked {self.mounts_file})",
                 path=path,
             )
 
@@ -174,7 +175,7 @@ class SMBProvider(LocalProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         self._validate_smb_path(path)
         if self.require_mount:

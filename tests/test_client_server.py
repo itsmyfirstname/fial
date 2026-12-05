@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fial import (
     FialClient,
@@ -14,8 +15,10 @@ from fial import (
     NotFoundError,
 )
 
+_MixinBase = unittest.TestCase if TYPE_CHECKING else object
 
-class ClientServerTestsMixin:
+
+class ClientServerTestsMixin(_MixinBase):
     client: FialClient
 
     def test_ping_and_crud(self) -> None:

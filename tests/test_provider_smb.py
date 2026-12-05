@@ -321,11 +321,11 @@ class TestSMBProviderRetries(unittest.TestCase):
             with self.subTest(errno=code):
                 calls = 0
 
-                def flaky_read(self_obj: LocalProvider, path: str):
+                def flaky_read(self_obj: LocalProvider, path: str, err_code: int = code):
                     nonlocal calls
                     calls += 1
                     if calls <= 2:
-                        raise OSError(code, f"transient error {code}")
+                        raise OSError(err_code, f"transient error {err_code}")
                     return original_read(self_obj, path)
 
                 with (

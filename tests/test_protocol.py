@@ -6,11 +6,11 @@ import json
 import unittest
 
 from fial.protocol import (
-    FialDispatcher,
     INVALID_PARAMS,
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
     PARSE_ERROR,
+    FialDispatcher,
     format_uri,
     make_request,
     normalize_path,
@@ -57,27 +57,31 @@ class TestDispatcher(unittest.TestCase):
 
     def test_invalid_request_and_unknown_method(self) -> None:
         resp = self.dispatcher.dispatch({"method": "rpc.ping"})
+        assert "error" in resp
         self.assertEqual(resp["error"]["code"], INVALID_REQUEST)
 
         resp = self.dispatcher.dispatch(make_request("vfs.nope"))
+        assert "error" in resp
         self.assertEqual(resp["error"]["code"], METHOD_NOT_FOUND)
 
     def test_invalid_params(self) -> None:
         resp = self.dispatcher.dispatch(make_request("vfs.read", {}))
+        assert "error" in resp
         self.assertEqual(resp["error"]["code"], INVALID_PARAMS)
 
     def test_roundtrip_and_not_found(self) -> None:
         resp = self.dispatcher.dispatch(
             make_request("vfs.write", {"path": "fial:///any/layout/note.txt", "content": "hi"})
         )
+        assert "result" in resp and isinstance(resp["result"], dict)
         self.assertEqual(resp["result"]["bytes_written"], 2)
 
-        resp = self.dispatcher.dispatch(
-            make_request("vfs.read", {"path": "/any/layout/note.txt"})
-        )
+        resp = self.dispatcher.dispatch(make_request("vfs.read", {"path": "/any/layout/note.txt"}))
+        assert "result" in resp and isinstance(resp["result"], dict)
         self.assertEqual(resp["result"]["content"], "hi")
 
         resp = self.dispatcher.dispatch(make_request("vfs.read", {"path": "/missing"}))
+        assert "error" in resp
         self.assertEqual(resp["error"]["code"], NotFoundError.code)
 
 

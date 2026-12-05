@@ -13,9 +13,11 @@ from __future__ import annotations
 import errno
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import TypeVar
 
+from ..types import Metadata, NFSMountInfo
 from .base import (
     Entry,
     InvalidPathError,
@@ -73,11 +75,7 @@ class NFSProvider(LocalProvider):
         self.retry_delay = retry_delay
         self._mounts_file = Path(mounts_file)
 
-        storage_root = (
-            (self.mount_path / self.subdir).resolve()
-            if self.subdir
-            else self.mount_path
-        )
+        storage_root = (self.mount_path / self.subdir).resolve() if self.subdir else self.mount_path
         try:
             storage_root.relative_to(self.mount_path)
         except ValueError as exc:
@@ -89,10 +87,9 @@ class NFSProvider(LocalProvider):
         if self.require_mount:
             self._ensure_mounted(path="/")
 
-        parent = super()
-        self._run_with_retry("/", lambda: parent.__init__(storage_root))
+        self._run_with_retry("/", lambda: super(NFSProvider, self).__init__(storage_root))
 
-    def mount_info(self) -> dict[str, Any] | None:
+    def mount_info(self) -> NFSMountInfo | None:
         """Return active NFS mount details backing `mount_path`, or `None`.
 
         Inspects `mounts_file` and selects the most specific (deepest) mount
@@ -104,7 +101,7 @@ class NFSProvider(LocalProvider):
         except OSError:
             return None
 
-        best_match: dict[str, Any] | None = None
+        best_match: NFSMountInfo | None = None
         best_depth = -1
 
         for raw_line in lines:
@@ -151,8 +148,7 @@ class NFSProvider(LocalProvider):
     def _ensure_mounted(self, *, path: str | None = None) -> None:
         if not self.is_mounted():
             raise PermissionDeniedError(
-                f"NFS share is not mounted at {self.mount_path} "
-                f"(checked {self._mounts_file})",
+                f"NFS share is not mounted at {self.mount_path} (checked {self._mounts_file})",
                 path=path,
             )
 
@@ -188,12 +184,10 @@ class NFSProvider(LocalProvider):
         self,
         path: str,
         data: bytes,
-        metadata: dict[str, Any] | None = None,
+        metadata: Metadata | None = None,
     ) -> int:
         parent = super()
-        return self._run_with_retry(
-            path, lambda: parent.write(path, data, metadata=metadata)
-        )
+        return self._run_with_retry(path, lambda: parent.write(path, data, metadata=metadata))
 
     def list(self, path: str) -> list[Entry]:
         parent = super()
@@ -205,6 +199,4 @@ class NFSProvider(LocalProvider):
 
     def delete(self, path: str, *, recursive: bool = False) -> bool:
         parent = super()
-        return self._run_with_retry(
-            path, lambda: parent.delete(path, recursive=recursive)
-        )
+        return self._run_with_retry(path, lambda: parent.delete(path, recursive=recursive))
