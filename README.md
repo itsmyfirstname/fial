@@ -101,6 +101,8 @@ print(client.list("/anything"))
 | `vfs.stat` | `{"path"}` | `{"name", "path", "kind", "size", "mtime", "metadata"}` |
 | `vfs.delete` | `{"path", "recursive"?: false}` | `{"path", "deleted"}` |
 
+Batch requests (a JSON array of request objects) get an array of responses. Notifications (requests with no `id` member) are executed but get no reply: HTTP `204 No Content`, or no entry in a batch response.
+
 ## Agent Plugin Installation
 
 This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.json`, `rules/AGENTS.md`, and `skills/fial/SKILL.md`) with a single installer for **AGY**, **Claude Code**, **GitHub Copilot**, **Pi Dev**, and **OpenCode**:

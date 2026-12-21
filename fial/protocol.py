@@ -16,6 +16,7 @@ from .types import (
     JsonObject,
     JsonValue,
     RequestId,
+    RPCBatchResponse,
     RPCErrorObject,
     RPCErrorResponse,
     RPCRequest,
@@ -131,18 +132,46 @@ class FialDispatcher:
         }
 
     def dispatch_bytes(self, raw_body: bytes) -> bytes:
-        """Decode raw JSON bytes, dispatch, and encode JSON response bytes."""
+        """Decode raw JSON bytes, dispatch, and encode JSON response bytes.
+
+        Returns `b""` when there is nothing to send back (a notification, or a
+        batch made up only of notifications).
+        """
         try:
             payload: JsonValue = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             resp = make_error(None, PARSE_ERROR, f"Parse error: {exc}")
             return json.dumps(resp).encode("utf-8")
 
-        response = self.dispatch(payload)
+        response = self.dispatch_message(payload)
+        if response is None:
+            return b""
         return json.dumps(response).encode("utf-8")
 
-    def dispatch(self, payload: object) -> RPCResponse:
-        """Dispatch a decoded JSON-RPC 2.0 request object."""
+    def dispatch_message(self, payload: object) -> RPCResponse | RPCBatchResponse | None:
+        """Dispatch a decoded JSON-RPC 2.0 message: one request object or a batch array.
+
+        Returns `None` when nothing should be sent back.
+        """
+        if not isinstance(payload, list):
+            return self.dispatch(payload)
+        if not payload:
+            return make_error(None, INVALID_REQUEST, "Batch must not be empty")
+
+        responses: RPCBatchResponse = []
+        for item in payload:
+            response = self.dispatch(item)
+            if response is not None:
+                responses.append(response)
+        return responses or None
+
+    def dispatch(self, payload: object) -> RPCResponse | None:
+        """Dispatch a single decoded JSON-RPC 2.0 request object.
+
+        Returns `None` for a notification: a valid request object with no `id`
+        member. Notifications are executed but never answered, even on failure.
+        An invalid request object always gets an error response.
+        """
         if not isinstance(payload, dict):
             return make_error(None, INVALID_REQUEST, "Request must be a JSON object")
 
@@ -155,7 +184,12 @@ class FialDispatcher:
         if not isinstance(method, str):
             return make_error(req_id, INVALID_REQUEST, "Method must be a string")
 
-        params = payload.get("params", {})
+        response = self._call(req_id, method, payload.get("params", {}))
+        if "id" not in payload:
+            return None
+        return response
+
+    def _call(self, req_id: RequestId, method: str, params: object) -> RPCResponse:
         if not isinstance(params, dict):
             return make_error(req_id, INVALID_PARAMS, "Params must be a JSON object")
 
