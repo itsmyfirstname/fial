@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fial"
 version = "0.2.0"
-description = "VFS-agnostic JSON-RPC 2.0 daemon and client over Unix sockets or HTTP"
+description = "VFS-agnostic JSON-RPC 2.0 daemon and client over a Unix socket"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = []

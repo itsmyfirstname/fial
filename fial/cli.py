@@ -146,7 +146,7 @@ def _cmd_rm(args: RmArgs) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fial",
-        description="Fial VFS client and daemon (JSON-RPC 2.0 over Unix socket or HTTP)",
+        description="Fial VFS client and daemon (JSON-RPC 2.0 over a Unix socket)",
     )
     parser.add_argument(
         "-H",
