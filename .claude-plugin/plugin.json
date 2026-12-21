@@ -2,6 +2,11 @@
   "name": "fial",
   "version": "0.2.0",
   "description": "VFS-agnostic JSON-RPC 2.0 daemon, client, and storage providers (local, memory, GCS, S3, NFS, SMB).",
+  "author": {
+    "name": "itsmyfirstname",
+    "url": "https://github.com/itsmyfirstname"
+  },
   "repository": "https://github.com/itsmyfirstname/fial",
+  "license": "Apache-2.0",
   "skills": "./skills"
 }

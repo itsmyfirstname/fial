@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "fial"
 version = "0.2.0"
-description = "VFS-agnostic JSON-RPC 2.0 daemon and client over Unix sockets or HTTP"
+description = "VFS-agnostic JSON-RPC 2.0 daemon and client over a Unix socket"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 dependencies = []
 

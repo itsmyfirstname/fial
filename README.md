@@ -106,7 +106,16 @@ Batch requests (a JSON array of request objects) get an array of responses. Noti
 
 ## Agent Plugin Installation
 
-This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.json`, `rules/AGENTS.md`, and `skills/fial/SKILL.md`) with a single installer for **AGY**, **Claude Code**, **GitHub Copilot**, **Pi Dev**, and **OpenCode**:
+**Claude Code** installs Fial as a plugin from this repo's marketplace:
+
+```text
+/plugin marketplace add itsmyfirstname/fial
+/plugin install fial@fial
+```
+
+Then type `/fial` to start the guided setup. Use either the plugin or `./scripts/install.sh --agent claude`, not both, or Claude Code loads the skill twice.
+
+This repo is also packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.json`, `rules/AGENTS.md`, and `skills/fial/SKILL.md`) with a single installer for **AGY**, **Claude Code**, **GitHub Copilot**, **Pi Dev**, and **OpenCode**:
 
 ```bash
 # Install for all five agents (user scope, symlinks by default)
@@ -122,7 +131,7 @@ This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.
 | Agent | User Scope Path | Project Scope Path | Native Install |
 | :--- | :--- | :--- | :--- |
 | **AGY** | `~/.gemini/config/plugins/fial` | `.agents/plugins/fial` | `agy plugin install /path/to/fial` |
-| **Claude Code** | `~/.claude/skills/fial` | `.claude/skills/fial` | `./scripts/install.sh --agent claude` |
+| **Claude Code** | `~/.claude/skills/fial` | `.claude/skills/fial` | `/plugin install fial@fial` (after `/plugin marketplace add itsmyfirstname/fial`) |
 | **Copilot** | `~/.copilot/skills/fial` | `.github/skills/fial` | `./scripts/install.sh --agent copilot` |
 | **Pi Dev** | `~/.pi/agent/skills/fial` | `.pi/skills/fial` | `./scripts/install.sh --agent pi` |
 | **OpenCode** | `~/.config/opencode/skills/fial` | `.opencode/skills/fial` | `./scripts/install.sh --agent opencode` |
@@ -141,3 +150,7 @@ Write `~/.fial/config.env` and optionally install a `systemd --user` service (`f
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## License
+
+Fial is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The license does not grant rights to the Fial name (section 6).
