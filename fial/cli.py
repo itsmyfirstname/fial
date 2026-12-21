@@ -161,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_daemon.add_argument(
         "--listen",
         default=DEFAULT_ENDPOINT,
-        help=f"Listen URI: unix:///path.sock or http://host:port (default: {DEFAULT_ENDPOINT})",
+        help=f"Unix socket URI to listen on (default: {DEFAULT_ENDPOINT})",
     )
     p_daemon.add_argument(
         "--provider",

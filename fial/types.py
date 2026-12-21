@@ -42,15 +42,7 @@ class UnixListenAddress:
     path: Path
 
 
-@dataclass(frozen=True)
-class TCPListenAddress:
-    """TCP/HTTP listen target (e.g. `http://127.0.0.1:7331`)."""
-
-    host: str
-    port: int
-
-
-type ListenAddress = UnixListenAddress | TCPListenAddress
+type ListenAddress = UnixListenAddress
 
 
 # ---------------------------------------------------------------------------

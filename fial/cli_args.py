@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from dataclasses import dataclass
 
 from .errors import CLIValidationError, InvalidPathError
@@ -17,15 +18,18 @@ from .server import DEFAULT_ENDPOINT, parse_listen_address
 from .types import Metadata, ProviderName
 
 _VALID_PROVIDERS: frozenset[str] = frozenset({"local", "memory", "gcs", "s3", "nfs", "smb"})
-_VALID_HOST_SCHEMES: tuple[str, ...] = ("unix://", "http://", "https://")
+_VALID_HOST_SCHEMES: tuple[str, ...] = ("unix://",)
 
 
 def _validate_host(host: str | None) -> None:
-    if host is None:
-        return
-    if not host.startswith(_VALID_HOST_SCHEMES):
+    # With no --host, the client falls back to $FIAL_HOST, so check that too.
+    source, value = (
+        ("--host", host) if host is not None else ("FIAL_HOST", os.environ.get("FIAL_HOST"))
+    )
+    if value and not value.startswith(_VALID_HOST_SCHEMES):
         raise CLIValidationError(
-            f"Invalid --host {host!r}: expected unix://..., http://..., or https://..."
+            f"Invalid {source} {value!r}: fiald is reached through its Unix socket only "
+            "(expected unix:///path/to/fial.sock)"
         )
 
 

@@ -1,6 +1,6 @@
 """Fial VFS Protocol: URI normalization and JSON-RPC 2.0 dispatcher.
 
-This module is completely agnostic to both transport (Unix socket, TCP, HTTP)
+This module is completely agnostic to both transport (HTTP over a Unix socket)
 and application directory layout (memory, notes, skills, etc.).
 """
 

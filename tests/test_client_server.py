@@ -1,4 +1,4 @@
-"""End-to-end client/server integration tests over Unix sockets and TCP."""
+"""End-to-end client/server integration tests over a Unix domain socket."""
 
 from __future__ import annotations
 
@@ -98,11 +98,12 @@ class TestUnixSocketTransport(ClientServerTestsMixin, unittest.TestCase):
         self._tmp.cleanup()
 
 
-class TestTCPHTTPTransport(ClientServerTestsMixin, unittest.TestCase):
+class TestUnixSocketMemoryProvider(ClientServerTestsMixin, unittest.TestCase):
     def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
         self.server = FialServer(
             MemoryProvider(),
-            listen="http://127.0.0.1:0",
+            listen=f"unix://{Path(self._tmp.name) / 'mem.sock'}",
             quiet=True,
         )
         endpoint = self.server.start()
@@ -110,6 +111,23 @@ class TestTCPHTTPTransport(ClientServerTestsMixin, unittest.TestCase):
 
     def tearDown(self) -> None:
         self.server.close()
+        self._tmp.cleanup()
+
+
+class TestNoNetworkTransport(unittest.TestCase):
+    """fiald is reachable only through its Unix socket; TCP was removed on purpose."""
+
+    def test_server_rejects_network_listen_uris(self) -> None:
+        for listen in ("http://127.0.0.1:7331", "tcp://0.0.0.0:7331", "https://host"):
+            with self.subTest(listen=listen):
+                with self.assertRaisesRegex(ValueError, "only listens on a Unix socket"):
+                    FialServer(MemoryProvider(), listen=listen)
+
+    def test_client_rejects_network_endpoints(self) -> None:
+        for endpoint in ("http://127.0.0.1:7331", "https://fial.example.com"):
+            with self.subTest(endpoint=endpoint):
+                with self.assertRaisesRegex(ValueError, "Unix socket only"):
+                    FialClient(endpoint).ping()
 
 
 if __name__ == "__main__":

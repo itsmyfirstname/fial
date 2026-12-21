@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from fial.cli import parse_command
 from fial.cli_args import (
@@ -35,6 +36,16 @@ class TestCLIArgsSerialization(unittest.TestCase):
 
         with self.assertRaises(CLIValidationError):
             parse_command(["daemon", "--listen", "ftp://example.com"])
+
+        with self.assertRaises(CLIValidationError):
+            parse_command(["daemon", "--listen", "http://127.0.0.1:7331"])
+
+        with self.assertRaises(CLIValidationError):
+            parse_command(["--host", "http://127.0.0.1:7331", "ping"])
+
+        with mock.patch.dict("os.environ", {"FIAL_HOST": "http://127.0.0.1:7331"}):
+            with self.assertRaisesRegex(CLIValidationError, "FIAL_HOST"):
+                parse_command(["ping"])
 
         with self.assertRaises(CLIValidationError):
             parse_command(

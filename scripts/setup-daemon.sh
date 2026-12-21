@@ -26,7 +26,7 @@ Write ~/.fial/config.env for fiald and optionally install a systemd --user servi
 
 Options:
   --provider <name>    local (default) | memory | gcs | s3 | nfs | smb
-  --listen <uri>       Listen URI (default: unix://~/.fial/fial.sock)
+  --listen <uri>       Unix socket URI (default: unix://~/.fial/fial.sock)
   --root <path>        Root or mount path for local/nfs/smb (default: ~/.fial/data)
   --subdir <path>      Optional subdirectory inside nfs/smb mount
   --no-require-mount   Skip /proc/mounts check for nfs/smb

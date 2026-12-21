@@ -1,4 +1,4 @@
-"""Stdlib JSON-RPC 2.0 client for Fial over Unix sockets or HTTP(S)."""
+"""Stdlib JSON-RPC 2.0 client for Fial over a Unix domain socket."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import json
 import os
 import socket
 from pathlib import Path
-from urllib.parse import urlparse
 
 from .errors import (
     FialRPCError,
@@ -79,7 +78,7 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
 
 
 class FialClient:
-    """Client for talking to a `fiald` server over `unix://` or `http(s)://`."""
+    """Client for talking to a `fiald` server over its `unix://` socket."""
 
     def __init__(
         self,
@@ -94,22 +93,13 @@ class FialClient:
         self._ids = itertools.count(1)
 
     def _open_connection(self) -> tuple[http.client.HTTPConnection, str]:
-        if self.endpoint.startswith("unix://"):
-            sock_path = Path(self.endpoint[len("unix://") :]).expanduser()
-            return _UnixHTTPConnection(sock_path, timeout=self.timeout), "/rpc"
-
-        parsed = urlparse(self.endpoint)
-        rpc_path = parsed.path if parsed.path and parsed.path != "/" else "/rpc"
-        if parsed.scheme == "http":
-            host = parsed.hostname or "127.0.0.1"
-            port = parsed.port or 80
-            return http.client.HTTPConnection(host, port, timeout=self.timeout), rpc_path
-        if parsed.scheme == "https":
-            host = parsed.hostname or "localhost"
-            port = parsed.port or 443
-            return http.client.HTTPSConnection(host, port, timeout=self.timeout), rpc_path
-
-        raise ValueError(f"Unsupported Fial endpoint: {self.endpoint!r}")
+        if not self.endpoint.startswith("unix://"):
+            raise ValueError(
+                f"Unsupported Fial endpoint {self.endpoint!r}: fiald is reached through its "
+                "Unix socket only (expected unix:///path/to/fial.sock)"
+            )
+        sock_path = Path(self.endpoint[len("unix://") :]).expanduser()
+        return _UnixHTTPConnection(sock_path, timeout=self.timeout), "/rpc"
 
     def call(self, method: str, params: JsonObject | None = None) -> JsonValue:
         """Send a raw JSON-RPC 2.0 request and return the `result` payload."""
