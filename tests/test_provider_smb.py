@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fial.providers.base import InvalidPathError, VFSError
+from fial.providers.base import InvalidPathError, PermissionDeniedError, VFSError
 from fial.providers.local import LocalProvider
 from fial.providers.smb import SMBProvider
 from tests.test_providers import ProviderContractMixin
@@ -264,31 +264,31 @@ class TestSMBProviderIllegalFilenames(unittest.TestCase):
         for bad_path in illegal_paths:
             with self.subTest(path=bad_path):
                 with mock.patch.object(
-                    LocalProvider, "write", side_effect=AssertionError("should not touch mount")
+                    LocalProvider, "_write", side_effect=AssertionError("should not touch mount")
                 ):
                     with self.assertRaises(InvalidPathError):
                         self.provider.write(bad_path, b"data")
 
                 with mock.patch.object(
-                    LocalProvider, "read", side_effect=AssertionError("should not touch mount")
+                    LocalProvider, "_read", side_effect=AssertionError("should not touch mount")
                 ):
                     with self.assertRaises(InvalidPathError):
                         self.provider.read(bad_path)
 
                 with mock.patch.object(
-                    LocalProvider, "stat", side_effect=AssertionError("should not touch mount")
+                    LocalProvider, "_stat", side_effect=AssertionError("should not touch mount")
                 ):
                     with self.assertRaises(InvalidPathError):
                         self.provider.stat(bad_path)
 
                 with mock.patch.object(
-                    LocalProvider, "list", side_effect=AssertionError("should not touch mount")
+                    LocalProvider, "_list", side_effect=AssertionError("should not touch mount")
                 ):
                     with self.assertRaises(InvalidPathError):
                         self.provider.list(bad_path)
 
                 with mock.patch.object(
-                    LocalProvider, "delete", side_effect=AssertionError("should not touch mount")
+                    LocalProvider, "_delete", side_effect=AssertionError("should not touch mount")
                 ):
                     with self.assertRaises(InvalidPathError):
                         self.provider.delete(bad_path)
@@ -315,7 +315,7 @@ class TestSMBProviderRetries(unittest.TestCase):
             for name in ("EHOSTDOWN", "EAGAIN", "ESTALE", "EIO")
             if (code := getattr(errno, name, None)) is not None
         ]
-        original_read = LocalProvider.read
+        original_read = LocalProvider._read
 
         for code in transient_codes:
             with self.subTest(errno=code):
@@ -329,7 +329,7 @@ class TestSMBProviderRetries(unittest.TestCase):
                     return original_read(self_obj, path)
 
                 with (
-                    mock.patch.object(LocalProvider, "read", flaky_read),
+                    mock.patch.object(LocalProvider, "_read", flaky_read),
                     mock.patch("fial.providers.smb.time.sleep") as mock_sleep,
                 ):
                     result = self.provider.read("/hello.txt")
@@ -349,7 +349,7 @@ class TestSMBProviderRetries(unittest.TestCase):
             raise OSError(errno.ESTALE, "Stale file handle")
 
         with (
-            mock.patch.object(LocalProvider, "read", always_fail),
+            mock.patch.object(LocalProvider, "_read", always_fail),
             mock.patch("fial.providers.smb.time.sleep") as mock_sleep,
         ):
             with self.assertRaises(VFSError) as ctx:
@@ -369,11 +369,13 @@ class TestSMBProviderRetries(unittest.TestCase):
             raise PermissionError(errno.EACCES, "Permission denied")
 
         with (
-            mock.patch.object(LocalProvider, "read", perm_fail),
+            mock.patch.object(LocalProvider, "_read", perm_fail),
             mock.patch("fial.providers.smb.time.sleep") as mock_sleep,
         ):
-            with self.assertRaises(PermissionError):
+            with self.assertRaises(PermissionDeniedError) as ctx:
                 self.provider.read("/hello.txt")
+
+        self.assertIsInstance(ctx.exception.__cause__, PermissionError)
 
         self.assertEqual(calls, 1)
         mock_sleep.assert_not_called()

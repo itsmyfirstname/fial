@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from ..types import Metadata, SMBMountInfo
-from .base import Entry, InvalidPathError, ReadResult, VFSError
+from ..types import SMBMountInfo
+from .base import InvalidPathError, VFSError
 from .local import LocalProvider
 
 _T = TypeVar("_T")
@@ -162,52 +162,11 @@ class SMBProvider(LocalProvider):
             path=path,
         ) from last_exc
 
-    def read(self, path: str) -> ReadResult:
+    def _run(self, path: str, op: Callable[[], _T]) -> _T:
         self._validate_smb_path(path)
         if self.require_mount:
             self._ensure_mounted(path=path)
-        return self._with_retry(
-            lambda: super(SMBProvider, self).read(path),
-            path=path,
-        )
-
-    def write(
-        self,
-        path: str,
-        data: bytes,
-        metadata: Metadata | None = None,
-    ) -> int:
-        self._validate_smb_path(path)
-        if self.require_mount:
-            self._ensure_mounted(path=path)
-        return self._with_retry(
-            lambda: super(SMBProvider, self).write(path, data, metadata),
-            path=path,
-        )
-
-    def list(self, path: str) -> list[Entry]:
-        self._validate_smb_path(path)
-        if self.require_mount:
-            self._ensure_mounted(path=path)
-        return self._with_retry(
-            lambda: super(SMBProvider, self).list(path),
-            path=path,
-        )
-
-    def stat(self, path: str) -> Entry:
-        self._validate_smb_path(path)
-        if self.require_mount:
-            self._ensure_mounted(path=path)
-        return self._with_retry(
-            lambda: super(SMBProvider, self).stat(path),
-            path=path,
-        )
-
-    def delete(self, path: str, *, recursive: bool = False) -> bool:
-        self._validate_smb_path(path)
-        if self.require_mount:
-            self._ensure_mounted(path=path)
-        return self._with_retry(
-            lambda: super(SMBProvider, self).delete(path, recursive=recursive),
-            path=path,
-        )
+        try:
+            return self._with_retry(op, path=path)
+        except OSError as exc:
+            raise self._translate_os_error(exc, path) from exc

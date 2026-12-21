@@ -259,7 +259,7 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
         self.provider.write("/file.txt", b"payload")
 
         # read: fail twice with ESTALE, succeed on 3rd attempt
-        real_read = LocalProvider.read
+        real_read = LocalProvider._read
         read_calls = 0
 
         def flaky_read(inst: LocalProvider, path: str):
@@ -269,13 +269,13 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
                 raise OSError(errno.ESTALE, "Stale file handle")
             return real_read(inst, path)
 
-        with mock.patch.object(LocalProvider, "read", flaky_read):
+        with mock.patch.object(LocalProvider, "_read", flaky_read):
             res = self.provider.read("/file.txt")
         self.assertEqual(res.data, b"payload")
         self.assertEqual(read_calls, 3)
 
         # write: fail once with EAGAIN, succeed on 2nd attempt
-        real_write = LocalProvider.write
+        real_write = LocalProvider._write
         write_calls = 0
 
         def flaky_write(inst: LocalProvider, path: str, data: bytes, metadata=None):
@@ -285,13 +285,13 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
                 raise OSError(errno.EAGAIN, "Resource temporarily unavailable")
             return real_write(inst, path, data, metadata=metadata)
 
-        with mock.patch.object(LocalProvider, "write", flaky_write):
+        with mock.patch.object(LocalProvider, "_write", flaky_write):
             written = self.provider.write("/file.txt", b"updated")
         self.assertEqual(written, 7)
         self.assertEqual(write_calls, 2)
 
         # list: fail once with ESTALE, succeed on 2nd attempt
-        real_list = LocalProvider.list
+        real_list = LocalProvider._list
         list_calls = 0
 
         def flaky_list(inst: LocalProvider, path: str):
@@ -301,13 +301,13 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
                 raise OSError(errno.ESTALE, "Stale file handle")
             return real_list(inst, path)
 
-        with mock.patch.object(LocalProvider, "list", flaky_list):
+        with mock.patch.object(LocalProvider, "_list", flaky_list):
             entries = self.provider.list("/")
         self.assertEqual([e.name for e in entries], ["file.txt"])
         self.assertEqual(list_calls, 2)
 
         # stat: fail once with ESTALE, succeed on 2nd attempt
-        real_stat = LocalProvider.stat
+        real_stat = LocalProvider._stat
         stat_calls = 0
 
         def flaky_stat(inst: LocalProvider, path: str):
@@ -317,13 +317,13 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
                 raise OSError(errno.ESTALE, "Stale file handle")
             return real_stat(inst, path)
 
-        with mock.patch.object(LocalProvider, "stat", flaky_stat):
+        with mock.patch.object(LocalProvider, "_stat", flaky_stat):
             entry = self.provider.stat("/file.txt")
         self.assertEqual(entry.size, 7)
         self.assertEqual(stat_calls, 2)
 
         # delete: fail once with ESTALE, succeed on 2nd attempt
-        real_delete = LocalProvider.delete
+        real_delete = LocalProvider._delete
         delete_calls = 0
 
         def flaky_delete(inst: LocalProvider, path: str, *, recursive: bool = False):
@@ -333,7 +333,7 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
                 raise OSError(errno.ESTALE, "Stale file handle")
             return real_delete(inst, path, recursive=recursive)
 
-        with mock.patch.object(LocalProvider, "delete", flaky_delete):
+        with mock.patch.object(LocalProvider, "_delete", flaky_delete):
             deleted = self.provider.delete("/file.txt")
         self.assertTrue(deleted)
         self.assertEqual(delete_calls, 2)
@@ -346,7 +346,7 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
             calls += 1
             raise OSError(errno.ESTALE, "Stale file handle")
 
-        with mock.patch.object(LocalProvider, "read", always_stale):
+        with mock.patch.object(LocalProvider, "_read", always_stale):
             with self.assertRaises(VFSError) as ctx:
                 self.provider.read("/missing.txt")
 
@@ -362,7 +362,7 @@ class TestNFSProviderRetryBehavior(unittest.TestCase):
             calls += 1
             raise OSError(errno.EACCES, "Permission denied")
 
-        with mock.patch.object(LocalProvider, "read", denied):
+        with mock.patch.object(LocalProvider, "_read", denied):
             with self.assertRaises(PermissionDeniedError):
                 self.provider.read("/secret.txt")
 

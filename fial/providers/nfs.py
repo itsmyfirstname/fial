@@ -17,12 +17,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
-from ..types import Metadata, NFSMountInfo
+from ..types import NFSMountInfo
 from .base import (
-    Entry,
     InvalidPathError,
     PermissionDeniedError,
-    ReadResult,
     VFSError,
 )
 from .local import LocalProvider
@@ -170,33 +168,9 @@ class NFSProvider(LocalProvider):
                         f"NFS operation failed after {attempts} attempts: {exc}",
                         path=path,
                     ) from exc
-                if exc.errno in (errno.EACCES, errno.EPERM):
-                    raise PermissionDeniedError(str(exc), path=path) from exc
-                raise VFSError(f"NFS I/O error: {exc}", path=path) from exc
+                raise self._translate_os_error(exc, path) from exc
 
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def read(self, path: str) -> ReadResult:
-        parent = super()
-        return self._run_with_retry(path, lambda: parent.read(path))
-
-    def write(
-        self,
-        path: str,
-        data: bytes,
-        metadata: Metadata | None = None,
-    ) -> int:
-        parent = super()
-        return self._run_with_retry(path, lambda: parent.write(path, data, metadata=metadata))
-
-    def list(self, path: str) -> list[Entry]:
-        parent = super()
-        return self._run_with_retry(path, lambda: parent.list(path))
-
-    def stat(self, path: str) -> Entry:
-        parent = super()
-        return self._run_with_retry(path, lambda: parent.stat(path))
-
-    def delete(self, path: str, *, recursive: bool = False) -> bool:
-        parent = super()
-        return self._run_with_retry(path, lambda: parent.delete(path, recursive=recursive))
+    def _run(self, path: str, op: Callable[[], _T]) -> _T:
+        return self._run_with_retry(path, op)

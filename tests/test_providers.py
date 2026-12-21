@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import tempfile
 import threading
@@ -17,6 +19,7 @@ from fial.providers import (
     MemoryProvider,
     NotADirectoryError,
     NotFoundError,
+    PermissionDeniedError,
     VFSProvider,
 )
 
@@ -166,6 +169,68 @@ class TestLocalProvider(ProviderContractMixin, unittest.TestCase):
 
         with self.assertRaises(InvalidPathError):
             self.provider.read("/.fial_meta/note.txt.json")
+
+    def test_file_and_directory_metadata_paths_do_not_collide(self) -> None:
+        # File `/a` and directory `/a.json/` used to share `.fial_meta/a.json`.
+        self.provider.write("/a", b"1", metadata={"k": 1})
+        self.provider.write("/a.json/b", b"2", metadata={"k": 2})
+        self.assertEqual(self.provider.read("/a").metadata, {"k": 1})
+        self.assertEqual(self.provider.read("/a.json/b").metadata, {"k": 2})
+
+        # Reverse order: directory first, then the file.
+        self.provider.write("/c.json/d", b"3", metadata={"k": 3})
+        self.provider.write("/c", b"4", metadata={"k": 4})
+        self.assertEqual(self.provider.read("/c.json/d").metadata, {"k": 3})
+        self.assertEqual(self.provider.read("/c").metadata, {"k": 4})
+
+        self.assertTrue(self.provider.delete("/a.json", recursive=True))
+        self.assertEqual(self.provider.read("/a").metadata, {"k": 1})
+
+    def test_failed_metadata_write_leaves_existing_file_untouched(self) -> None:
+        # The data file name fits NAME_MAX, but `<name>.json` does not.
+        name = "/" + "n" * 252
+        self.provider.write(name, b"old")
+        with self.assertRaises(InvalidPathError):
+            self.provider.write(name, b"new", metadata={"v": "new"})
+        self.assertEqual(self.provider.read(name).data, b"old")
+        self.assertEqual(self.provider.read(name).metadata, {})
+
+        with self.assertRaises(InvalidPathError):
+            self.provider.write("/fresh" + "n" * 247, b"data", metadata={"v": 1})
+        self.assertEqual([e.name for e in self.provider.list("/")], [name[1:]])
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root ignores permissions")
+    def test_os_errors_become_vfs_errors(self) -> None:
+        self.provider.write("/locked/file.txt", b"x")
+        locked = self.root / "locked"
+        locked.chmod(0o500)
+        try:
+            with self.assertRaises(PermissionDeniedError):
+                self.provider.write("/locked/other.txt", b"y")
+            with self.assertRaises(PermissionDeniedError):
+                self.provider.delete("/locked/file.txt")
+        finally:
+            locked.chmod(0o700)
+
+    def test_migrates_legacy_metadata_layout(self) -> None:
+        legacy_root = self.root / "legacy"
+        (legacy_root / "notes").mkdir(parents=True)
+        (legacy_root / "top.txt").write_bytes(b"t")
+        (legacy_root / "notes" / "n.md").write_bytes(b"n")
+        legacy_meta = legacy_root / ".fial_meta"
+        (legacy_meta / "notes").mkdir(parents=True)
+        (legacy_meta / "top.txt.json").write_text(json.dumps({"k": "top"}))
+        (legacy_meta / "notes" / "n.md.json").write_text(json.dumps({"k": "n"}))
+
+        provider = LocalProvider(legacy_root)
+        self.assertEqual(provider.read("/top.txt").metadata, {"k": "top"})
+        self.assertEqual(provider.read("/notes/n.md").metadata, {"k": "n"})
+        self.assertEqual(sorted(e.name for e in provider.list("/")), ["notes", "top.txt"])
+        leftovers = [p.name for p in legacy_root.iterdir() if p.name.startswith(".fial_tmp_")]
+        self.assertEqual(leftovers, [])
+
+        # Re-opening an already-migrated store is a no-op.
+        self.assertEqual(LocalProvider(legacy_root).read("/notes/n.md").metadata, {"k": "n"})
 
 
 if __name__ == "__main__":
