@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,6 +47,34 @@ class ClientServerTestsMixin(_MixinBase):
         self.assertTrue(self.client.delete("/anything/hello.txt"))
         with self.assertRaises(NotFoundError):
             self.client.read("/anything/hello.txt")
+
+    def _post_raw(self, body: bytes) -> tuple[int, str | None, bytes]:
+        conn, rpc_path = self.client._open_connection()
+        try:
+            headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+            conn.request("POST", rpc_path, body=body, headers=headers)
+            resp = conn.getresponse()
+            return resp.status, resp.getheader("Content-Length"), resp.read()
+        finally:
+            conn.close()
+
+    def test_notification_gets_204_no_content(self) -> None:
+        status, length, body = self._post_raw(b'{"jsonrpc": "2.0", "method": "rpc.ping"}')
+        self.assertEqual(status, 204)
+        self.assertEqual(length, "0")
+        self.assertEqual(body, b"")
+
+    def test_batch_gets_json_array(self) -> None:
+        batch = [
+            {"jsonrpc": "2.0", "id": 1, "method": "rpc.ping"},
+            {"jsonrpc": "2.0", "method": "rpc.ping"},
+            {"jsonrpc": "2.0", "id": 2, "method": "vfs.nope"},
+        ]
+        status, _length, body = self._post_raw(json.dumps(batch).encode("utf-8"))
+        self.assertEqual(status, 200)
+        decoded = json.loads(body)
+        self.assertIsInstance(decoded, list)
+        self.assertEqual([r["id"] for r in decoded], [1, 2])
 
     def test_binary_roundtrip(self) -> None:
         raw = b"\x00\x01\x02\xffbinary-data"

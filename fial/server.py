@@ -88,6 +88,12 @@ def _make_handler(
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_no_content(self) -> None:
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
         def do_GET(self) -> None:
             if self.path == "/health":
                 payload = json.dumps({"status": "ok", "protocol": PROTOCOL_VERSION}).encode("utf-8")
@@ -107,6 +113,9 @@ def _make_handler(
 
             raw_body = self.rfile.read(length)
             response_bytes = dispatcher.dispatch_bytes(raw_body)
+            if not response_bytes:
+                self._send_no_content()
+                return
             self._send_json(200, response_bytes)
 
     return FialHTTPRequestHandler

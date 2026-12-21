@@ -139,6 +139,7 @@ class RPCErrorResponse(TypedDict):
 
 
 type RPCResponse = RPCSuccessResponse | RPCErrorResponse
+type RPCBatchResponse = list[RPCResponse]
 
 
 class PingResult(TypedDict):
