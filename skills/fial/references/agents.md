@@ -37,13 +37,9 @@ Add `--copy` to copy files instead of symlinking, and `--with-cli` to also insta
   ```
 
 ### 2. Claude Code
-- **Plugin manifest:** `.claude-plugin/plugin.json` (exposes `./skills`).
+- **Install:** `./scripts/install.sh --agent claude` links the skill. Claude Code installs plugins only from a marketplace, and this repo does not publish one yet, so the skill is the supported install.
 - **User skill path:** `~/.claude/skills/fial`
 - **Project skill path:** `<repo>/.claude/skills/fial`
-- **Native CLI:**
-  ```bash
-  claude plugin install /path/to/fial
-  ```
 
 ### 3. GitHub Copilot
 - **Skill layout:** `skills/fial/SKILL.md`
