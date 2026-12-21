@@ -150,3 +150,7 @@ Write `~/.fial/config.env` and optionally install a `systemd --user` service (`f
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## License
+
+Fial is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The license does not grant rights to the Fial name (section 6).
