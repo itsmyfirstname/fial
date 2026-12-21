@@ -31,7 +31,7 @@ Fial separates the **protocol**, **transport**, **storage provider**, and **appl
 - **Pluggable backends (all pure Python stdlib):**
   ```bash
   fiald --provider local --root ./fial_storage
-  fiald --provider gcs --bucket mehays-fial
+  fiald --provider gcs --bucket my-bucket
   fiald --provider s3 --bucket my-bucket --endpoint http://minio.local:9000
   fiald --provider nfs --root /mnt/nas --subdir fial
   fiald --provider smb --root /mnt/smb_nas --subdir fial
@@ -122,7 +122,7 @@ This repo is packaged as a plugin bundle (`plugin.json`, `.claude-plugin/plugin.
 | Agent | User Scope Path | Project Scope Path | Native Install |
 | :--- | :--- | :--- | :--- |
 | **AGY** | `~/.gemini/config/plugins/fial` | `.agents/plugins/fial` | `agy plugin install /path/to/fial` |
-| **Claude Code** | `~/.claude/skills/fial` | `.claude/skills/fial` | `claude plugin install /path/to/fial` |
+| **Claude Code** | `~/.claude/skills/fial` | `.claude/skills/fial` | `./scripts/install.sh --agent claude` |
 | **Copilot** | `~/.copilot/skills/fial` | `.github/skills/fial` | `./scripts/install.sh --agent copilot` |
 | **Pi Dev** | `~/.pi/agent/skills/fial` | `.pi/skills/fial` | `./scripts/install.sh --agent pi` |
 | **OpenCode** | `~/.config/opencode/skills/fial` | `.opencode/skills/fial` | `./scripts/install.sh --agent opencode` |
@@ -133,7 +133,7 @@ Write `~/.fial/config.env` and optionally install a `systemd --user` service (`f
 
 ```bash
 ./scripts/setup-daemon.sh --provider local --root ~/.fial/data --systemd
-./scripts/setup-daemon.sh --provider gcs --bucket mehays-fial --systemd --enable
+./scripts/setup-daemon.sh --provider gcs --bucket my-bucket --systemd --enable
 ```
 
 ## Running Tests

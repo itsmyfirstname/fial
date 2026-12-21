@@ -41,7 +41,7 @@ Options:
 
 Examples:
   ./scripts/setup-daemon.sh --provider local --root ~/.fial/data --systemd
-  ./scripts/setup-daemon.sh --provider gcs --bucket mehays-fial --systemd --enable
+  ./scripts/setup-daemon.sh --provider gcs --bucket my-bucket --systemd --enable
   ./scripts/setup-daemon.sh --provider nfs --root /mnt/nas --subdir fial --systemd
 EOF
 }
