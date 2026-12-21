@@ -1,4 +1,4 @@
-"""Stdlib HTTP + JSON-RPC 2.0 daemon (`fiald`) over Unix sockets or TCP."""
+"""Stdlib HTTP + JSON-RPC 2.0 daemon (`fiald`) over a Unix domain socket."""
 
 from __future__ import annotations
 
@@ -8,40 +8,35 @@ import os
 import socketserver
 import threading
 from pathlib import Path
-from urllib.parse import urlparse
 
 from .protocol import PROTOCOL_VERSION, FialDispatcher
 from .providers.base import VFSProvider
-from .types import ListenAddress, TCPListenAddress, UnixListenAddress
+from .types import UnixListenAddress
 
 DEFAULT_SOCKET_PATH = Path("~/.fial/fial.sock")
 DEFAULT_ENDPOINT = f"unix://{DEFAULT_SOCKET_PATH}"
 
 
-def parse_listen_address(listen: str) -> ListenAddress:
-    """Parse a listen URI into a `UnixListenAddress` or `TCPListenAddress`.
+def parse_listen_address(listen: str) -> UnixListenAddress:
+    """Parse a `unix://` listen URI into a `UnixListenAddress`.
 
     Supported forms:
         unix:///tmp/fial.sock
         unix://~/.fial/fial.sock
-        http://127.0.0.1:7331
-        tcp://127.0.0.1:7331
+
+    `fiald` only listens on a Unix socket: the socket's file permissions decide
+    who can connect, and the storage backend's own permissions decide what they
+    can do. There is deliberately no TCP listener.
     """
-    if listen.startswith("unix://"):
-        raw_path = listen[len("unix://") :]
-        if not raw_path:
-            raise ValueError("Unix socket path cannot be empty")
-        return UnixListenAddress(path=Path(raw_path).expanduser())
-
-    if listen.startswith(("http://", "tcp://")):
-        parsed = urlparse(listen)
-        host = parsed.hostname or "127.0.0.1"
-        port = parsed.port if parsed.port is not None else 7331
-        return TCPListenAddress(host=host, port=port)
-
-    raise ValueError(
-        f"Unsupported listen URI {listen!r} (expected unix://..., http://..., or tcp://...)"
-    )
+    if not listen.startswith("unix://"):
+        raise ValueError(
+            f"Unsupported listen URI {listen!r}: fiald only listens on a Unix socket "
+            f"(expected unix:///path/to/fial.sock, default {DEFAULT_ENDPOINT})"
+        )
+    raw_path = listen[len("unix://") :]
+    if not raw_path:
+        raise ValueError("Unix socket path cannot be empty")
+    return UnixListenAddress(path=Path(raw_path).expanduser())
 
 
 class _ThreadingUnixHTTPServer(
@@ -122,7 +117,7 @@ def _make_handler(
 
 
 class FialServer:
-    """Long-running Fial JSON-RPC server over Unix socket or TCP."""
+    """Long-running Fial JSON-RPC server on a Unix domain socket."""
 
     def __init__(
         self,
@@ -135,32 +130,22 @@ class FialServer:
         self.dispatcher = FialDispatcher(provider)
         self.listen = listen
         self.quiet = quiet
-        self._address: ListenAddress = parse_listen_address(listen)
-        self._httpd: http.server.HTTPServer | _ThreadingUnixHTTPServer | None = None
+        self._address: UnixListenAddress = parse_listen_address(listen)
+        self._httpd: _ThreadingUnixHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
     @property
     def endpoint(self) -> str:
         """Resolved endpoint URI clients should connect to."""
-        match self._address:
-            case UnixListenAddress(path=sock_path):
-                return f"unix://{sock_path}"
-            case TCPListenAddress(host=host, port=port):
-                if isinstance(self._httpd, http.server.HTTPServer):
-                    bound_host, bound_port = self._httpd.server_address[:2]
-                    return f"http://{bound_host}:{bound_port}"
-                return f"http://{host}:{port}"
+        return f"unix://{self._address.path}"
 
-    def _build_server(self) -> http.server.HTTPServer | _ThreadingUnixHTTPServer:
+    def _build_server(self) -> _ThreadingUnixHTTPServer:
         handler_cls = _make_handler(self.dispatcher, quiet=self.quiet)
-        match self._address:
-            case UnixListenAddress(path=sock_path):
-                sock_path.parent.mkdir(parents=True, exist_ok=True)
-                if sock_path.exists():
-                    sock_path.unlink()
-                return _ThreadingUnixHTTPServer(str(sock_path), handler_cls)
-            case TCPListenAddress(host=host, port=port):
-                return http.server.ThreadingHTTPServer((host, port), handler_cls)
+        sock_path = self._address.path
+        sock_path.parent.mkdir(parents=True, exist_ok=True)
+        if sock_path.exists():
+            sock_path.unlink()
+        return _ThreadingUnixHTTPServer(str(sock_path), handler_cls)
 
     def start(self) -> str:
         """Start serving in a background daemon thread and return the endpoint."""
@@ -192,7 +177,7 @@ class FialServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        if isinstance(self._address, UnixListenAddress) and self._address.path.exists():
+        if self._address.path.exists():
             try:
                 self._address.path.unlink()
             except OSError:

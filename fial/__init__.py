@@ -54,7 +54,6 @@ from .types import (
     RPCSuccessResponse,
     S3ObjectSummary,
     SMBMountInfo,
-    TCPListenAddress,
     TransportFn,
     UnixListenAddress,
 )
@@ -104,7 +103,6 @@ __all__ = [
     "S3Provider",
     "SMBMountInfo",
     "SMBProvider",
-    "TCPListenAddress",
     "TransportFn",
     "UnixListenAddress",
     "VFSError",

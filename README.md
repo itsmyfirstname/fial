@@ -12,7 +12,7 @@ Fial separates the **protocol**, **transport**, **storage provider**, and **appl
          +-----------------+----------------------+
                            |
               JSON-RPC 2.0 over HTTP
-         (unix://~/.fial/fial.sock  OR  http(s)://host:port/rpc)
+                (unix://~/.fial/fial.sock)
                            |
                    [ fiald (daemon) ]
                     ├── URI & path normalizer (fial:///... or /...)
@@ -27,7 +27,7 @@ Fial separates the **protocol**, **transport**, **storage provider**, and **appl
 ```
 
 - **Layout-agnostic:** The protocol only knows normalized POSIX paths (`/any/path/you/want`) and an optional opaque `metadata` dict. Whatever directory structure your memory system or agent uses lives *above* the protocol.
-- **Transport-flexible:** Runs over a local Unix Domain Socket (`~/.fial/fial.sock`, just like `docker.sock`) by default, or over TCP/HTTP (`--listen http://127.0.0.1:7331`) with the exact same JSON-RPC payload.
+- **Socket-only:** `fiald` listens only on a local Unix domain socket (`~/.fial/fial.sock`, permissions `0600`, just like `docker.sock`), so only the user who started it can connect. What that user can read or write is decided by the storage backend's own permissions (S3/GCS IAM, or filesystem and share permissions). `fiald` has no network listener: to share data between machines, point each machine's `fiald` at the same backend.
 - **Pluggable backends (all pure Python stdlib):**
   ```bash
   fiald --provider local --root ./fial_storage
@@ -39,6 +39,7 @@ Fial separates the **protocol**, **transport**, **storage provider**, and **appl
 
 ## Requirements
 
+- **Linux or macOS.** On Windows, run Fial inside WSL or a container.
 - **Python 3.13+**
 - **[uv](https://docs.astral.sh/uv/)** (recommended for installing the `fial` and `fiald` CLI tools onto your `PATH`)
 
