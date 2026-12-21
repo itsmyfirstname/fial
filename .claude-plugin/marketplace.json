@@ -1,0 +1,15 @@
+{
+  "name": "fial",
+  "description": "Fial: a JSON-RPC 2.0 virtual filesystem daemon and client for coding agents.",
+  "owner": {
+    "name": "itsmyfirstname",
+    "url": "https://github.com/itsmyfirstname"
+  },
+  "plugins": [
+    {
+      "name": "fial",
+      "source": "./",
+      "description": "Set up, run and use the Fial VFS daemon (fiald) and client: storage backends (local, memory, GCS, S3, NFS, SMB), VFS layout design and project wiring."
+    }
+  ]
+}

@@ -37,7 +37,8 @@ Add `--copy` to copy files instead of symlinking, and `--with-cli` to also insta
   ```
 
 ### 2. Claude Code
-- **Install:** `./scripts/install.sh --agent claude` links the skill. Claude Code installs plugins only from a marketplace, and this repo does not publish one yet, so the skill is the supported install.
+- **Plugin install (preferred):** in a Claude Code session, run `/plugin marketplace add itsmyfirstname/fial`, then `/plugin install fial@fial` (CLI: `claude plugin marketplace add itsmyfirstname/fial && claude plugin install fial@fial`). Manifests: `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json`.
+- **Skill-only install:** `./scripts/install.sh --agent claude` links the skill instead. Use one or the other: with both, Claude Code loads the skill twice. To switch to the plugin, first run `./scripts/install.sh --agent claude --uninstall`.
 - **User skill path:** `~/.claude/skills/fial`
 - **Project skill path:** `<repo>/.claude/skills/fial`
 
