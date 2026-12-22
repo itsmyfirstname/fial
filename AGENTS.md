@@ -93,3 +93,14 @@ issue (blocking): concurrent writes can lose updates in MemoryProvider.write
 suggestion (non-blocking): use os.replace for the metadata file as well
 note: fixed in #16, closing
 ```
+
+## Fial Context
+
+This repo dogfoods Fial: agents working on it keep their notes in a Fial VFS. The section below is also the reference example of what the `fial` skill's guided setup writes into a project's instruction file.
+
+- **Namespace:** `fial:///fial/`. Start with `fial read fial:///fial/index.md`.
+- **Daemon:** each developer runs their own `fiald`, reached through `$FIAL_HOST` (default `unix://~/.fial/fial.sock`). If `fial ping` fails, run `/fial` to set it up. Where your VFS is stored is your own daemon's business and never belongs in this file.
+- **Legend:** read `fial:///LEGEND.md` before creating new paths so bucket names stay consistent.
+- **When to read:** at session start (`index.md`); `decisions/` before changing scope or architecture; `features/<issue>-*` when resuming work on an issue.
+- **When to write:** scope and architecture decisions to `decisions/` as ADRs; plans for an issue to `features/<issue>-<summary>.md`; build, test, and tooling gotchas to `repos/`; end-of-session handoffs to `scratch/`.
+- **Boundary:** the VFS holds a developer's private working notes. Anything other contributors need goes in GitHub issues, PRs, or this repo.
