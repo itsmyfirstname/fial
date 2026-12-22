@@ -74,13 +74,24 @@ Shallow 1–2 level layout organized by kind of knowledge rather than project:
 
 ## Project `AGENTS.md` / `CLAUDE.md` Section Template
 
-Append or update this section in the target project's `AGENTS.md` (or `CLAUDE.md` if the repo uses that) so future agent sessions use Fial automatically without being prompted:
+Append or update this section in the target project's `AGENTS.md` (or `CLAUDE.md` if the repo uses that) so future agent sessions use Fial automatically without being prompted.
+
+The section is usually committed, so it carries only what every developer shares: the **namespace**. Each developer runs their own `fiald` (per-user socket, their own backend and credentials), so the section points at `$FIAL_HOST` and never at `~/.fial/`, a bucket, or a prefix.
 
 ```markdown
 ## Fial Context
 
-- **Namespace:** `fial:///<namespace>/` (start with `fial read fial:///<namespace>/index.md`).
-- **Legend:** Read `fial:///LEGEND.md` before creating new paths so bucket names stay consistent.
-- **When to read:** <user-defined triggers, e.g. before touching deployed infra, starting a feature, or resuming work>.
-- **When to write:** <user-defined triggers, e.g. save ADRs to `decisions/`, session handoffs to `scratch/`, repo gotchas to `repos/`>.
+- **Namespace:** `fial:///<namespace>/`. Start with `fial read fial:///<namespace>/index.md`.
+- **Daemon:** each developer runs their own `fiald`, reached through `$FIAL_HOST` (default `unix://~/.fial/fial.sock`). If `fial ping` fails, run `/fial` to set it up.
+- **Legend:** read `fial:///LEGEND.md` before creating new paths so bucket names stay consistent.
+- **When to read:** <triggers, e.g. at session start, before touching deployed infra, before an architecture change>.
+- **When to write:** <triggers, e.g. ADRs to `decisions/`, session handoffs to `scratch/`, repo gotchas to `repos/`>.
 ```
+
+**Optional, governed teams only:** when the whole team shares one backend and the user confirms its location may live in the repo (for example an internal repo with access governance), add:
+
+```markdown
+- **Backend:** `gcs`, bucket `<bucket>`, prefix `<prefix>`. Access is granted through IAM; ask <owner> for a scoped role.
+```
+
+For a real example, see the [Fial Context section in the Fial repo's own `AGENTS.md`](https://github.com/itsmyfirstname/fial/blob/main/AGENTS.md#fial-context).
