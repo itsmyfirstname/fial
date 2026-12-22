@@ -56,7 +56,7 @@ Done when `fial read fial:///LEGEND.md` reflects the agreed layout.
 Ask the user whether they want to configure the current workspace so agents use Fial automatically without being prompted:
 1. Ask which namespace this repo maps to (e.g. `fial:///daily-herd/`) and what agents should read/write there (e.g. infra runbooks, repo memories, ADRs, session handoffs).
 2. Detect the repo's instruction file (`AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`; create `AGENTS.md` if none exists and the user agrees).
-3. Add or update the `## Fial Context` section using the template in [`references/layouts.md`](references/layouts.md).
+3. Add or update the `## Fial Context` section using the template in [`references/layouts.md`](references/layouts.md). Keep it to the shared namespace and `$FIAL_HOST`; add the optional **Backend** line only if the user confirms the backend's location may be committed to this repo.
 
 Done when the project's instruction file contains the agreed `## Fial Context` section (or the user opts out).
 
