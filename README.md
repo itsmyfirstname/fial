@@ -2,6 +2,15 @@
 
 A **VFS-agnostic, zero-dependency** JSON-RPC 2.0 daemon (`fiald`), client SDK, and CLI built purely on the Python standard library.
 
+> **Status: pre-1.0.** Fial works and is used daily, but the protocol, CLI and plugin layout can still change in breaking ways between releases. Pin a commit if you depend on it.
+
+## Known limitations
+
+- **Last writer wins.** There are no conditional writes yet ([#6](https://github.com/itsmyfirstname/fial/issues/6)): two agents or machines writing the same file can silently overwrite each other. Give each user their own `--prefix` on shared buckets.
+- **Whole-file reads and writes.** Files move in one request, so very large files are slow ([#5](https://github.com/itsmyfirstname/fial/issues/5)).
+- **Local socket only, by design.** `fiald` listens on a Unix socket; access control comes from the socket's permissions and your storage backend's own permissions. See [SECURITY.md](SECURITY.md).
+- **Linux and macOS.** On Windows, run Fial inside WSL or a container.
+
 ## Architecture
 
 Fial separates the **protocol**, **transport**, **storage provider**, and **application layout** into clean boundaries:
