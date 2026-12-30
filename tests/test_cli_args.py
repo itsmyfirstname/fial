@@ -20,11 +20,11 @@ from fial.errors import CLIValidationError
 
 class TestCLIArgsSerialization(unittest.TestCase):
     def test_daemon_args_defaults_and_gcs(self) -> None:
-        cmd = parse_command(["daemon", "--provider", "gcs", "--bucket", "mehays-fial", "-q"])
+        cmd = parse_command(["daemon", "--provider", "gcs", "--bucket", "my-bucket", "-q"])
         self.assertIsInstance(cmd, DaemonArgs)
         assert isinstance(cmd, DaemonArgs)
         self.assertEqual(cmd.provider, "gcs")
-        self.assertEqual(cmd.bucket, "mehays-fial")
+        self.assertEqual(cmd.bucket, "my-bucket")
         self.assertTrue(cmd.quiet)
 
     def test_daemon_validation_errors(self) -> None:

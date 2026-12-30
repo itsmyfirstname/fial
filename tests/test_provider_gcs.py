@@ -105,9 +105,9 @@ class FakeGCSTransport:
 
 class TestGCSProvider(unittest.TestCase):
     def setUp(self) -> None:
-        self.transport = FakeGCSTransport("mehays-fial")
+        self.transport = FakeGCSTransport("my-bucket")
         self.provider = GCSProvider(
-            "mehays-fial",
+            "my-bucket",
             token="test-token",
             transport=self.transport,
         )
@@ -158,7 +158,7 @@ class TestGCSProvider(unittest.TestCase):
 
     def test_prefix_isolation(self) -> None:
         p = GCSProvider(
-            "mehays-fial",
+            "my-bucket",
             prefix="prod/v1",
             token="test-token",
             transport=self.transport,
@@ -169,7 +169,7 @@ class TestGCSProvider(unittest.TestCase):
         self.assertEqual([e.path for e in p.list("/")], ["/note.txt"])
 
     def test_permission_denied(self) -> None:
-        bad = GCSProvider("mehays-fial", token="wrong", transport=self.transport)
+        bad = GCSProvider("my-bucket", token="wrong", transport=self.transport)
         with self.assertRaises(PermissionDeniedError):
             bad.list("/")
 
