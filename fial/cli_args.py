@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass
 
 from .errors import CLIValidationError, InvalidPathError
+from .events import parse_namespace
 from .protocol import normalize_path
 from .server import DEFAULT_ENDPOINT, parse_listen_address
 from .types import Metadata, ProviderName
@@ -151,7 +152,23 @@ class RmArgs:
         object.__setattr__(self, "path", _validate_path(self.path))
 
 
-type CLICommand = DaemonArgs | PingArgs | LsArgs | ReadArgs | WriteArgs | StatArgs | RmArgs
+@dataclass(frozen=True)
+class WatchArgs:
+    namespace: str
+    last_event_id: str | None = None
+    host: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_host(self.host)
+        try:
+            object.__setattr__(self, "namespace", parse_namespace(self.namespace))
+        except InvalidPathError as exc:
+            raise CLIValidationError(exc.message) from exc
+
+
+type CLICommand = (
+    DaemonArgs | PingArgs | LsArgs | ReadArgs | WriteArgs | StatArgs | RmArgs | WatchArgs
+)
 
 
 def _str(ns: argparse.Namespace, name: str, default: str = "") -> str:
@@ -227,6 +244,12 @@ def from_namespace(ns: argparse.Namespace) -> CLICommand:
             return RmArgs(
                 path=_str(ns, "path"),
                 recursive=_bool(ns, "recursive"),
+                host=host,
+            )
+        case "watch":
+            return WatchArgs(
+                namespace=_str(ns, "namespace"),
+                last_event_id=_opt_str(ns, "last_event_id"),
                 host=host,
             )
         case _:

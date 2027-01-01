@@ -8,6 +8,8 @@ import itertools
 import json
 import os
 import socket
+import urllib.parse
+from collections.abc import Iterator
 from pathlib import Path
 
 from .errors import (
@@ -19,6 +21,7 @@ from .errors import (
     PermissionDeniedError,
     VFSError,
 )
+from .events import ChangeEvent, decode_sse, parse_namespace
 from .protocol import make_request, normalize_path
 from .server import DEFAULT_ENDPOINT
 from .types import (
@@ -66,7 +69,7 @@ def _parse_entry(raw: JsonObject) -> Entry:
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """HTTPConnection that dials a local Unix Domain Socket instead of TCP."""
 
-    def __init__(self, socket_path: str | Path, timeout: float = 10.0) -> None:
+    def __init__(self, socket_path: str | Path, timeout: float | None = 10.0) -> None:
         super().__init__("localhost", timeout=timeout)
         self._socket_path = str(socket_path)
 
@@ -92,14 +95,16 @@ class FialClient:
         self.extra_headers: HTTPHeaders = dict(headers) if headers else {}
         self._ids = itertools.count(1)
 
-    def _open_connection(self) -> tuple[http.client.HTTPConnection, str]:
+    def _socket_path(self) -> Path:
         if not self.endpoint.startswith("unix://"):
             raise ValueError(
                 f"Unsupported Fial endpoint {self.endpoint!r}: fiald is reached through its "
                 "Unix socket only (expected unix:///path/to/fial.sock)"
             )
-        sock_path = Path(self.endpoint[len("unix://") :]).expanduser()
-        return _UnixHTTPConnection(sock_path, timeout=self.timeout), "/rpc"
+        return Path(self.endpoint[len("unix://") :]).expanduser()
+
+    def _open_connection(self) -> tuple[http.client.HTTPConnection, str]:
+        return _UnixHTTPConnection(self._socket_path(), timeout=self.timeout), "/rpc"
 
     def call(self, method: str, params: JsonObject | None = None) -> JsonValue:
         """Send a raw JSON-RPC 2.0 request and return the `result` payload."""
@@ -242,3 +247,41 @@ class FialClient:
             "vfs.delete",
         )
         return bool(result.get("deleted", False))
+
+    def watch(
+        self,
+        namespace: str,
+        *,
+        last_event_id: str | None = None,
+        idle_timeout: float | None = None,
+    ) -> Iterator[ChangeEvent]:
+        """Yield change events for one top-level namespace until the stream ends.
+
+        `namespace` is `fial`, `/fial`, `fial:///fial/`, or `/` for files at the
+        root. The first event is always `ready` (or `resync` then `ready` when
+        `last_event_id` can no longer be replayed). Pass the id of the last
+        event you handled as `last_event_id` to pick up where you left off.
+
+        `idle_timeout` bounds how long to wait for any bytes, keepalives
+        included; the daemon sends a keepalive every 15 seconds by default.
+        With `None` the stream waits indefinitely.
+        """
+        ns = parse_namespace(namespace)
+        query = urllib.parse.urlencode({"ns": ns})
+        headers: HTTPHeaders = {"Accept": "text/event-stream", **self.extra_headers}
+        if last_event_id:
+            headers["Last-Event-ID"] = last_event_id
+
+        conn = _UnixHTTPConnection(self._socket_path(), timeout=idle_timeout)
+        try:
+            conn.request("GET", f"/events?{query}", headers=headers)
+            resp = conn.getresponse()
+            if resp.status >= 400:
+                raw = resp.read()
+                raise FialRPCError(
+                    -32099,
+                    f"HTTP {resp.status}: {raw.decode('utf-8', errors='replace')}",
+                )
+            yield from decode_sse(iter(resp.readline, b""))
+        finally:
+            conn.close()

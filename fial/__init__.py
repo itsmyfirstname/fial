@@ -12,6 +12,7 @@ from .errors import (
     PermissionDeniedError,
     VFSError,
 )
+from .events import Broker, ChangeEvent, namespace_of, parse_namespace
 from .protocol import (
     PROTOCOL_VERSION,
     FialDispatcher,
@@ -61,7 +62,9 @@ from .types import (
 __all__ = [
     "DEFAULT_ENDPOINT",
     "PROTOCOL_VERSION",
+    "Broker",
     "CLIValidationError",
+    "ChangeEvent",
     "ContentEncoding",
     "Entry",
     "EntryDict",
@@ -108,5 +111,7 @@ __all__ = [
     "VFSError",
     "VFSProvider",
     "format_uri",
+    "namespace_of",
     "normalize_path",
+    "parse_namespace",
 ]

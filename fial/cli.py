@@ -16,6 +16,7 @@ from .cli_args import (
     ReadArgs,
     RmArgs,
     StatArgs,
+    WatchArgs,
     WriteArgs,
     from_namespace,
 )
@@ -143,6 +144,21 @@ def _cmd_rm(args: RmArgs) -> int:
     return 0
 
 
+def _cmd_watch(args: WatchArgs) -> int:
+    client = FialClient(args.host)
+    try:
+        for event in client.watch(args.namespace, last_event_id=args.last_event_id):
+            print(json.dumps(event.to_json()), flush=True)
+    except KeyboardInterrupt:
+        return 0
+    except BrokenPipeError:
+        # The reader went away (e.g. `fial watch fial | head -1`).
+        sys.stderr.close()
+        return 0
+    print("event stream closed by the daemon", file=sys.stderr)
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fial",
@@ -229,6 +245,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rm.add_argument("path", help="Path or fial:// URI")
 
+    p_watch = sub.add_parser(
+        "watch",
+        help="Print one JSON line per change in a top-level namespace",
+        description=(
+            "Stream change events for one top-level namespace (e.g. 'fial'), or '/' for "
+            "files at the root. Only changes made through this daemon are reported."
+        ),
+    )
+    p_watch.add_argument("namespace", help="Namespace: fial, /fial, fial:///fial/, or / for root")
+    p_watch.add_argument(
+        "--last-event-id",
+        default=None,
+        help="Resume after this event id; prints resync if it can no longer be replayed",
+    )
+
     return parser
 
 
@@ -256,6 +287,8 @@ def dispatch_command(cmd: CLICommand) -> int:
             return _cmd_stat(cmd)
         case RmArgs():
             return _cmd_rm(cmd)
+        case WatchArgs():
+            return _cmd_watch(cmd)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
