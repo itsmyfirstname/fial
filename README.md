@@ -113,6 +113,26 @@ print(client.list("/anything"))
 
 Batch requests (a JSON array of request objects) get an array of responses. Notifications (requests with no `id` member) are executed but get no reply: HTTP `204 No Content`, or no entry in a batch response.
 
+## Change Events
+
+Every top-level namespace (`fial`, `daily-herd`, and so on) has its own event stream, and `fiald` publishes to it after every successful write or delete beneath it. Files at the root, such as `LEGEND.md`, are on the root namespace `/`.
+
+```bash
+fial watch fial          # one JSON line per change under fial:///fial/
+fial watch /             # changes to files at the root
+fial watch fial --last-event-id 3f9a1c2e-41   # resume after the last event you handled
+```
+
+```json
+{"id": "3f9a1c2e-42", "op": "write", "namespace": "fial", "path": "/fial/decisions/0003.md", "ts": 1798772439.31, "origin": "my-laptop"}
+```
+
+- **`op`** is `write` or `delete`. Every stream begins with a `ready` event.
+- **`resync`** means the daemon can no longer replay what you missed: the gap outgrew its buffer of recent events, or the daemon restarted. Re-read whatever you depend on.
+- **Only changes made through this daemon are reported.** Edits made directly in the storage backend are not. Changes made by other developers' daemons on the same bucket aren't reported yet either ([#44](https://github.com/itsmyfirstname/fial/issues/44)).
+
+The stream is Server-Sent Events at `GET /events?ns=<namespace>` on the same socket (`curl -N --unix-socket ~/.fial/fial.sock 'http://localhost/events?ns=fial'`). From Python, use `for event in FialClient().watch("fial"): ...`.
+
 ## Agent Plugin Installation
 
 **Claude Code** installs Fial as a plugin from this repo's marketplace:

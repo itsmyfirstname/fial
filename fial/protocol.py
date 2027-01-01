@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable
+from typing import Literal
 
 from .errors import InvalidPathError, VFSError
 from .providers.base import VFSProvider
@@ -35,6 +36,7 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 type RPCHandler = Callable[[JsonObject], JsonValue]
+type ChangeListener = Callable[[Literal["write", "delete"], str], None]
 
 
 def normalize_path(raw: str) -> str:
@@ -120,8 +122,14 @@ def make_error(
 class FialDispatcher:
     """Dispatches JSON-RPC 2.0 method calls against a VFSProvider."""
 
-    def __init__(self, provider: VFSProvider) -> None:
+    def __init__(self, provider: VFSProvider, *, on_change: ChangeListener | None = None) -> None:
+        """Dispatch to `provider`.
+
+        `on_change(op, path)` runs after every successful write, and after every
+        delete that removed something.
+        """
         self.provider = provider
+        self.on_change = on_change
         self._methods: dict[str, RPCHandler] = {
             "rpc.ping": self._handle_ping,
             "vfs.read": self._handle_read,
@@ -259,6 +267,8 @@ class FialDispatcher:
             raise ValueError("Parameter 'metadata' must be a JSON object")
 
         written = self.provider.write(path, data, metadata=raw_metadata)
+        if self.on_change is not None:
+            self.on_change("write", path)
         return {"path": path, "bytes_written": written}
 
     def _handle_list(self, params: JsonObject) -> JsonObject:
@@ -275,4 +285,6 @@ class FialDispatcher:
         path = self._require_path(params)
         recursive = bool(params.get("recursive", False))
         deleted = self.provider.delete(path, recursive=recursive)
+        if deleted and self.on_change is not None:
+            self.on_change("delete", path)
         return {"path": path, "deleted": deleted}
